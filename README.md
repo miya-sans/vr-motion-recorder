@@ -8,7 +8,7 @@ VR Motion Recorder is a desktop motion capture tool for SteamVR. It records raw 
 
 The first milestone is recording with **only SteamVR running**. You should be able to choose the built-in mannequin or your own avatar, calibrate, record, then reopen and export the take with VRChat closed. SteamVR capture and solving already exist. The current desktop setup still assumes VRChat for parts of avatar selection and calibration, and the standalone workflow still needs testing on real hardware.
 
-The take format can change during this foundation work. A future build may be unable to open takes from an earlier build. See [Project status](docs/dev/STATUS.md) for the current action, the [development checklist](docs/dev/TODO.md) for pending work, and [validation history](docs/dev/validation-history.md) for earlier results.
+The take format can change during this foundation work. A future build may be unable to open takes from an earlier build. See [Project status](docs/dev/STATUS.md) for the current action, the [development checklist](docs/dev/TODO.md) for pending work, and the [validation guide](docs/dev/validation.md) for build and test checks.
 
 ## Features
 

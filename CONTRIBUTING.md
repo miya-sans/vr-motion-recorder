@@ -16,22 +16,7 @@ dotnet test --solution VRMotionRecorder.slnx -c Release --no-build
 dotnet run --project src/Vrmr.App -c Release
 ```
 
-On Windows, `build.cmd` builds the app into `dist\VRMotionRecorder.exe`, and `build.cmd test` also builds and tests the solution first. Run `build.cmd avatar-meshes` to check the two Settings tests that load a real avatar's meshes. Other build output goes to `artifacts/`. Building, testing and reviewing saved takes work with SteamVR and VRChat closed.
-
-Choose checks that exercise the change. For library tests, use `dotnet test --project tests/Vrmr.Tests/Vrmr.Tests.csproj -c Release`. Check the cross-platform CLI with `dotnet build src/Vrmr.Cli/Vrmr.Cli.csproj -c Release` and integration packaging with `python integrations/package.py dist`. For documentation-only edits, check the affected links and diff.
-
-### Desktop app checks
-
-Use a scratch data folder to try the desktop app in isolation. The app test project covers services and renders the window off-screen with Avalonia.Headless and Skia. [Launch options](docs/usage.md#launch-options)
-
-```powershell
-dotnet build src/Vrmr.App -c Release
-dotnet run --project src/Vrmr.App -c Release -- --data artifacts/app-scratch --no-capture
-dotnet test --project tests/Vrmr.App.Tests -c Release
-```
-
-- Set `VRMR_PRIVATE_DATA` for tests that need real takes. Put copies of `.vrmr` takes at the root of that folder or in its `Recordings` subfolder. Tests that load avatar meshes also need an `Avatars` subfolder. On Windows, the tests check the user-level setting if the process setting yields no takes.
-- Set `VRMR_SHOTS` to an output folder to save PNGs from the screenshot tests. Keep personal takes and screenshots containing avatar assets or take names out of commits.
+On Windows, `build.cmd` publishes the app to `dist\VRMotionRecorder.exe`. Other build output goes to `artifacts/`. See the [validation guide](docs/dev/validation.md) for focused test suites, private test data, desktop checks and integration packaging.
 
 ## Project boundaries
 
@@ -45,7 +30,7 @@ See the [architecture guide](docs/dev/architecture.md) for the project map and d
 
 ## Checking solved motion
 
-For changes that could affect motion, run `vrmr dump <takesDir> <outDir>` on copies of the same takes before and after the change. Compare the results with `python tools/compare_dumps.py <before> <after>`. Behaviour-preserving changes must produce `IDENTICAL`. For an intentional motion change, describe what changed, by how much, and how you measured it.
+For changes that could affect motion, [compare solved motion before and after the change](docs/dev/validation.md#compare-solved-motion).
 
 ## Submitting changes
 
