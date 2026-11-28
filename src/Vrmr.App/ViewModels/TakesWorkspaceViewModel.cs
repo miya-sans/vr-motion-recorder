@@ -424,7 +424,7 @@ namespace VRMR.App.ViewModels
             bool recording = _host.Recording.IsRecording;
             bool live = (IsLive || recording) && _host.Live.HasLiveMotion;
             _view.FrameCap = recording ? _settings.Value.PreviewWhileRecording ? 15 : 4 : 60;
-            _view.Animating = _active && (_clock.Playing || live);
+            _view.Animating = !_host.Options.Benchmark && _active && (_clock.Playing || live);
             // while Live is on but nothing arrives yet, look once a second whether a source came up (no redraws meanwhile)
             bool watch = _active && _host.CaptureOn && (IsLive || recording) && !live;
             if (watch && _liveWatch == null)
@@ -443,7 +443,7 @@ namespace VRMR.App.ViewModels
             }
         }
 
-        void OnFrameTick(TimeSpan elapsed)
+        internal void OnFrameTick(TimeSpan elapsed)
         {
             if (!_active) return;
             if (_clock.Playing && _session.Take != null)

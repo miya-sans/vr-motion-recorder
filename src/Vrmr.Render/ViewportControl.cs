@@ -165,6 +165,9 @@ namespace VRMR.Render
         /// <summary>The frame on screen. Read-only: tools use it for picking.</summary>
         public ViewFrame Frame { get; private set; } = new();
 
+        /// <summary>Requests an on-screen redraw when a frame is submitted.</summary>
+        public bool RedrawOnSubmit { get; set; } = true;
+
         /// <summary>The active tool: it gets pointer and key events before the camera and draws over the scene. Null for none.</summary>
         public IViewportTool Tool
         {
@@ -220,7 +223,7 @@ namespace VRMR.Render
                 Frame = frame;
             }
 
-            RequestFrame();
+            if (RedrawOnSubmit) RequestFrame();
         }
 
         /// <summary>Redraws once.</summary>

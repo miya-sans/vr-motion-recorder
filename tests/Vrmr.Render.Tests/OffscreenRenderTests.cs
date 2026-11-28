@@ -105,6 +105,31 @@ namespace VRMR.Render.Tests
         }
 
         [Fact]
+        public void BatchesDrawEachSuppliedFrameAndCanResumeOnTheSameViewport()
+        {
+            using var view = Open();
+            if (view == null) Assert.Skip("No OpenGL ES 3 (ANGLE) on this machine.");
+            var profile = Mannequin.Profile();
+            using var model = MeshModel.Create(MannequinMesh.For(profile));
+            var frame = RestPose(profile, model);
+            int supplied = 0;
+            ViewFrame NextFrame()
+            {
+                supplied++;
+                return frame;
+            }
+
+            view.RenderBatch(Width, Height, 3, NextFrame);
+            Assert.Equal(3, supplied);
+            Assert.Equal(model.TriangleCount, view.Triangles);
+
+            view.ShowMesh = false;
+            view.RenderBatch(Width, Height, 2, NextFrame);
+            Assert.Equal(5, supplied);
+            Assert.Equal(0, view.Triangles);
+        }
+
+        [Fact]
         public void BonesFloorAndDevicesAreDrawnWithoutAMesh()
         {
             using var view = Open();

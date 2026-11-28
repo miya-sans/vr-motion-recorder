@@ -7,7 +7,7 @@ namespace VRMR.Render
 {
     /// <summary>
     ///     Draws frames into memory without a window: the same renderer as <see cref="ViewportControl" />, on its own OpenGL
-    ///     ES context. For thumbnails, comparisons and tests. Windows only for now: it uses ANGLE's EGL from the library
+    ///     ES context. For thumbnails, benchmarks and tests. Windows only for now: it uses ANGLE's EGL from the library
     ///     Avalonia ships (av_libglesv2), which must be next to the program.
     /// </summary>
     public sealed class OffscreenViewport : IDisposable
@@ -147,14 +147,48 @@ namespace VRMR.Render
         /// </summary>
         public ViewportImage Render(ViewFrame frame, int width, int height)
         {
-            if (_disposed) throw new ObjectDisposedException(nameof(OffscreenViewport));
             if (frame == null) throw new ArgumentNullException(nameof(frame));
+            UseContext();
+            Draw(frame, width, height);
+            var image = new ViewportImage { Width = width, Height = height, Rgba = new byte[width * height * 4] };
+            _renderer.ReadPixels(image.Rgba);
+            return image;
+        }
+
+        /// <summary>
+        ///     Draws a batch on the creating thread and waits for GPU completion. Each frame is read before requesting the
+        ///     next one. No pixels are copied to the CPU.
+        /// </summary>
+        public void RenderBatch(int width, int height, int count, Func<ViewFrame> nextFrame)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+            ArgumentNullException.ThrowIfNull(nextFrame);
+            UseContext();
+            try
+            {
+                for (int i = 0; i < count; i++) Draw(nextFrame(), width, height);
+                _renderer.Finish();
+            }
+            finally { MakeCurrent(_display, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); }
+        }
+
+        void UseContext()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (MakeCurrent(_display, _surface, _surface, _context) == 0)
                 throw Failure("the context could not be made current");
+        }
+
+        void Draw(ViewFrame frame, int width, int height)
+        {
             var toggles = new ViewToggles
             {
-                Mesh = ShowMesh, Skeleton = ShowSkeleton, Devices = ShowDevices, Headset = ShowHeadset,
-                PlayArea = ShowPlayArea, BaseStations = ShowBaseStations
+                Mesh = ShowMesh,
+                Skeleton = ShowSkeleton,
+                Devices = ShowDevices,
+                Headset = ShowHeadset,
+                PlayArea = ShowPlayArea,
+                BaseStations = ShowBaseStations
             };
             Camera.SetViewport(width / Scaling, height / Scaling);
             _draw.Atlas.SetFamily(Theme.FontFamily);
@@ -167,9 +201,6 @@ namespace VRMR.Render
             DrawOverlay?.Invoke(_overlay);
             _builder.BuildChrome(_draw, frame, Camera, Theme, toggles, false);
             _renderer.Render(_draw, width, height, null, false);
-            var image = new ViewportImage { Width = width, Height = height, Rgba = new byte[width * height * 4] };
-            _renderer.ReadPixels(image.Rgba);
-            return image;
         }
     }
 }

@@ -24,9 +24,9 @@ The app rejects unrecognised arguments before opening its data.
 
 ### Viewport benchmarks
 
-- Run `dotnet run --project src/Vrmr.App -c Release -- --bench <take.vrmr>` to measure a paused take with the mesh, playback with the mesh, playback with the skeleton only, and playback with the mesh and 14 simulated devices. Capture sources stay off. Use a take whose avatar mesh the app can load.
+- On Windows, run `dotnet run --project src/Vrmr.App -c Release -- --bench <take.vrmr>` to check desktop redraws while paused and measure uncapped playback with the mesh, the skeleton only, and the mesh with 14 simulated devices. Capture sources stay off. Use a take whose avatar mesh the app can load.
 - Use `--bench-live` in place of `--bench <take.vrmr>` to measure the real Live preview with SteamVR or VRChat input. With `--data`, the app uses that folder for its files and the real machine for source discovery.
-- Use `--bench-seconds <seconds>` to change the sample duration per scenario from the default of 10 seconds. The app writes FPS, frame times, CPU use and allocations to its [log](troubleshooting.md) and exits.
+- Use `--bench-seconds <seconds>` to change the sample duration per scenario from the default of 10 seconds. Playback and Live use the window's viewport size and render offscreen. FPS includes updating the preview, drawing, and waiting for GPU completion in batches. It excludes desktop composition and time between batches. The app writes results and allocations to its [log](troubleshooting.md) and exits.
 
 Close any running instance that uses the same data folder before starting the benchmark.
 

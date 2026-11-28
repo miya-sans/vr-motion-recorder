@@ -379,6 +379,11 @@ namespace VRMR.Render.Gl
         }
 
         /// <summary>The finished frame as RGBA bytes, top row first. rgba must hold width * height * 4 bytes.</summary>
+        public void Finish()
+        {
+            _gl.Finish();
+        }
+
         public void ReadPixels(Span<byte> rgba)
         {
             int w = _target.Width, h = _target.Height, stride = w * 4;
