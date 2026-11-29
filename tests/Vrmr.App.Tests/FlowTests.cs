@@ -275,7 +275,7 @@ namespace VRMR.App.Tests
                 Assert.False(head.CanReset);
                 Assert.False(hand.CanReset);
                 double[] vrcValues = [.. offsets.Select(f => f.Value)];
-                Assert.Equal(new[] { 0d, -1.94, -2.1, 2.2, -10.32 }, vrcValues);
+                Assert.Equal(new[] { 0d, -4.00, -2.1, 2.2, -10.32 }, vrcValues);
 
                 offsets[0].SetCurrentValue(NumberField.ValueProperty, 3.25);
                 await WaitSolved(s);

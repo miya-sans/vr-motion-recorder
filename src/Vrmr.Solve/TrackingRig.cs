@@ -31,14 +31,8 @@ namespace VRMR
         /// <summary>Controller pose origin to wrist joint, per side (real metres): used for the arm-span measurement.</summary>
         const float WristInset = 0.07f;
 
-        /// <summary>
-        ///     VRChat places the head bone 1.94 avatar cm further behind the headset than the avatar's own view position
-        ///     implies (HUMR, Lock head take: head bone (0, -4.1, -4.0) cm in the headset frame vs the test avatar's own (0,
-        ///     -4.07, -2.06);
-        ///     VRChat logs it as "eyeToNeck:(0.00, 0.04, 0.04)"). The headset pose is moved back by that much before it is fed
-        ///     as the eye. Avatar metres for an avatar eye height of <see cref="FbikAdapter.VrcHandRefEye" />.
-        /// </summary>
-        public static float VrcEyeBehindHeadset = 0.0194f;
+        /// <summary>Default distance behind the headset in reference avatar metres.</summary>
+        public static float VrcEyeBehindHeadset = 0.04f;
 
         /// <summary>VRChat's headset-local eye target shift in reference avatar metres.</summary>
         public static (float Y, float Z) VrcHeadOffset => (0, -VrcEyeBehindHeadset);
