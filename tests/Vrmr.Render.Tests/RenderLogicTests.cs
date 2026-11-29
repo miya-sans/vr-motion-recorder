@@ -354,10 +354,7 @@ namespace VRMR.Render.Tests
             frame.Footprints.Add(new Footprint { Pos = ankleL, Yaw = 10, Alpha = 0.5f });
             frame.InfoFrame = 12;
             frame.InfoLastFrame = 300;
-            var ghost = frame.AddActor(profile, null);
-            Array.Copy(actor.NodePos, ghost.NodePos, actor.NodePos.Length);
-            ghost.Style = ActorStyle.Ghost;
-            ghost.FigureColor = new Rgba(150, 150, 160, 110);
+            frame.InfoFps = 90;
             var camera = new ViewCamera { Target = new Vec3(0, 0.9f, 0), Distance = 3 };
             camera.SetViewport(800, 600);
             var toggles = new ViewToggles

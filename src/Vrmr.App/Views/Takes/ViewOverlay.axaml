@@ -24,7 +24,7 @@
                     Available="{Binding HasBaseStations}"
                     ToolTip.Tip="The base stations with their field of view. Dimmed when this view has none." />
       <c:MenuChip IsChecked="{Binding AnyGuide, Mode=OneWay}"
-                  ToolTip.Tip="Guides over the avatar: foot contact, balance, facing, ghosts, motion path and the view info">
+                  ToolTip.Tip="Guides over the avatar: foot contact, balance, facing, motion path and the view info">
         <StackPanel Orientation="Horizontal" Spacing="2">
           <TextBlock Text="Guides" VerticalAlignment="Center" />
           <c:Icon Data="{DynamicResource Icon.ChevronDown}" Size="12" VerticalAlignment="Center" />
@@ -38,8 +38,6 @@
                         ToolTip.Tip="The outline of the planted feet: green while the centre of mass is over it, amber when not" />
               <CheckBox Content="Facing" IsChecked="{Binding ShowFacing}"
                         ToolTip.Tip="An arrow on the floor in the direction the hips face" />
-              <CheckBox Content="Ghosts" IsChecked="{Binding ShowGhosts}"
-                        ToolTip.Tip="Faint figures of the avatar 0.3 s before and after the playhead, in a take" />
               <CheckBox Content="Motion path" IsChecked="{Binding ShowPath}"
                         ToolTip.Tip="The hips' path on the floor: 2 s back, and 2 s ahead in a take, with footprints at each contact" />
               <CheckBox Content="View info" IsChecked="{Binding ShowViewInfo}"

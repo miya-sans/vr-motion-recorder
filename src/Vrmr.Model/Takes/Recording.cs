@@ -412,7 +412,8 @@ namespace VRMR
                 d["baseStations"] = BaseStations.Select(s => (object)new Dictionary<string, object>
                 {
                     ["serial"] = s.Serial ?? "", ["pos"] = Json.V3(s.Pose.pos), ["rot"] = Json.Q(s.Pose.rot),
-                    ["fov"] = new List<object> { (double)s.FovL, (double)s.FovR, (double)s.FovT, (double)s.FovB }
+                    ["fov"] = new List<object> { (double)s.FovL, (double)s.FovR, (double)s.FovT, (double)s.FovB },
+                    ["renderModel"] = s.RenderModel ?? ""
                 }).ToList();
             return d;
         }
@@ -434,6 +435,7 @@ namespace VRMR
                         var st = new Station
                         {
                             Serial = x.GetStr("serial", ""),
+                            RenderModel = x.GetStr("renderModel", ""),
                             Pose = new Pose(Json.ToV3(x.TryGetValue("pos", out object po) ? po : null),
                                 q.Norm > 0.5f ? q.Normalized : Quat.Identity)
                         };
@@ -455,6 +457,9 @@ namespace VRMR
 
         public struct Station
         {
+            /// <summary>SteamVR's render model name for the station; empty in takes from before it was kept.</summary>
+            public string RenderModel;
+
             public string Serial;
             public Pose Pose;
             public float FovL, FovR, FovT, FovB;

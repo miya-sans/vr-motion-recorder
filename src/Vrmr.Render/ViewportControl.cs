@@ -110,6 +110,9 @@ namespace VRMR.Render
         Action<ViewportImage> _capture;
         Drag _drag;
         Ease _ease;
+        /// <summary>Where a pan put the camera's target beside the followed actor, along the floor.</summary>
+        Vec3 _followOffset;
+
         Vector2 _last, _pressedAt;
 
         /// <summary>Frames drawn per second while animating, smoothed; 0 while paused.</summary>
@@ -170,7 +173,10 @@ namespace VRMR.Render
         /// <summary>Show the mouse hint while the pointer is over the view or the view is empty.</summary>
         public bool ShowHint { get => GetValue(ShowHintProperty); set => SetValue(ShowHintProperty, value); }
 
-        /// <summary>Keep the camera's target over the main actor's hips. Panning switches it off, framing the actor on.</summary>
+        /// <summary>
+        ///     Keep the camera's target over the main actor's hips (on by default). A pan shifts the view beside the actor
+        ///     and keeps following; framing centres it again.
+        /// </summary>
         public bool Follow { get => GetValue(FollowProperty); set => SetValue(FollowProperty, value); }
 
         /// <summary>Guides of the main actor: a ring under each foot, filled while it is planted (<see cref="ActorGuides" />).</summary>
@@ -519,7 +525,7 @@ namespace VRMR.Render
             if (hips < 0) return false;
             var h = actor.NodePos[hips];
             var target = Camera.Target;
-            var goal = new Vec3(h.x, target.y, h.z);
+            var goal = new Vec3(h.x + _followOffset.x, target.y, h.z + _followOffset.z);
             float off = (goal - target).Length;
             if (off < 1e-4f) return false;
             // 15 % of the way per 60 Hz frame, whatever the real frame time
@@ -663,6 +669,7 @@ namespace VRMR.Render
                 var h = actor.NodePos[layout.Hips];
                 Camera.Target = new Vec3(h.x, Math.Max(0.4f, layout.EyeHeight * 0.55f), h.z);
                 Camera.Distance = Math.Max(1.2f, layout.EyeHeight * 2.6f);
+                _followOffset = Vec3.Zero;
                 Follow = true;
                 OnCameraChanged();
             }
@@ -844,8 +851,10 @@ namespace VRMR.Render
             else
             {
                 float k = Camera.Distance * PanRate;
-                Camera.Target = Camera.Target - Camera.Right * (dx * k) + Camera.Up * (dy * k);
-                Follow = false;
+                var moved = Camera.Up * (dy * k) - Camera.Right * (dx * k);
+                Camera.Target = Camera.Target + moved;
+                // following goes on, keeping the actor where the pan put it
+                _followOffset += new Vec3(moved.x, 0, moved.z);
             }
 
             OnCameraChanged();

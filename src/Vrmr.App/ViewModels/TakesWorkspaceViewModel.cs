@@ -67,7 +67,6 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] bool _showDevices;
         [ObservableProperty] bool _showEmpty;
         [ObservableProperty] bool _showFacing;
-        [ObservableProperty] bool _showGhosts;
         [ObservableProperty] bool _showHeadset;
         [ObservableProperty] bool _showMesh;
         [ObservableProperty] bool _showPath;
@@ -107,7 +106,6 @@ namespace VRMR.App.ViewModels
             _showContacts = s.ShowContacts;
             _showBalance = s.ShowBalance;
             _showFacing = s.ShowFacing;
-            _showGhosts = s.ShowGhosts;
             _showPath = s.ShowMotionPath;
             _showViewInfo = s.ShowViewInfo;
 
@@ -193,7 +191,7 @@ namespace VRMR.App.ViewModels
         public bool GizmoTurns => PlacementTool.Turn;
 
         /// <summary>True when any guide is on (the Guides chip shows as on).</summary>
-        public bool AnyGuide => ShowContacts || ShowBalance || ShowFacing || ShowGhosts || ShowPath || ShowViewInfo;
+        public bool AnyGuide => ShowContacts || ShowBalance || ShowFacing || ShowPath || ShowViewInfo;
 
         public IDisposable BeginGesture()
         {
@@ -257,7 +255,6 @@ namespace VRMR.App.ViewModels
             o.Contacts = ShowContacts;
             o.Balance = ShowBalance;
             o.Facing = ShowFacing;
-            o.Ghosts = ShowGhosts;
             o.Path = ShowPath;
             o.Info = ShowViewInfo;
             o.Recording = _host.Recording.IsRecording;
@@ -301,10 +298,6 @@ namespace VRMR.App.ViewModels
             SaveGuide(nameof(Settings.ShowContacts), s => s.ShowContacts = value);
         }
 
-        partial void OnShowGhostsChanged(bool value)
-        {
-            SaveGuide(nameof(Settings.ShowGhosts), s => s.ShowGhosts = value);
-        }
 
         partial void OnShowBalanceChanged(bool value)
         {

@@ -54,11 +54,11 @@ namespace VRMR.App.Viewport
         /// <summary>Face shape weights (0..1) by name, or null.</summary>
         public IReadOnlyDictionary<string, float> FaceWeights;
 
-        /// <summary>Node positions of the ghosts (the avatar a moment before and after); the first GhostCount are shown.</summary>
-        public Vec3[][] GhostPos = { Array.Empty<Vec3>(), Array.Empty<Vec3>() };
-
         /// <summary>What the view's guides draw over the avatar: feet, centre of mass, facing. Not valid: none.</summary>
         public Render.ActorGuides Guides;
+
+        /// <summary>The take's frame rate named in the view info while paused; 0 for none.</summary>
+        public float InfoFps;
 
         /// <summary>The frame and the last frame named in the view info; -1 for none.</summary>
         public int InfoFrame = -1, InfoLastFrame;
@@ -75,9 +75,6 @@ namespace VRMR.App.Viewport
         [ObservableProperty] string _overlay = "";
         [ObservableProperty] string _overlayRight = "";
 
-        /// <summary>How many of <see cref="GhostPos" /> are shown.</summary>
-        public int GhostCount;
-
         /// <summary>Index in <see cref="Path" /> of the playhead, and the points between two tick marks (0 for none).</summary>
         public int PathNow, PathTick;
 
@@ -93,7 +90,8 @@ namespace VRMR.App.Viewport
             Guides = default;
             Path.Clear();
             Footprints.Clear();
-            PathNow = PathTick = GhostCount = 0;
+            PathNow = PathTick = 0;
+            InfoFps = 0;
             InfoFrame = -1;
             InfoLastFrame = 0;
         }
@@ -108,11 +106,6 @@ namespace VRMR.App.Viewport
                 NodePos = new Vec3[n];
                 NodeRot = new Quat[n];
             }
-
-            for (int i = 0; i < GhostPos.Length; i++)
-                if (GhostPos[i].Length != n)
-                    GhostPos[i] = new Vec3[n];
-            GhostCount = 0;
         }
 
         /// <summary>Moves everything shown by a pose (a placement that is not solved in yet).</summary>
@@ -142,11 +135,11 @@ namespace VRMR.App.Viewport
     {
         public bool Mesh = true, Skeleton, Devices = true, Headset, PlayArea = true, BaseStations = true;
 
-        /// <summary>The guides: foot contact, balance area, facing, ghosts, motion path and the view info.</summary>
-        public bool Contacts, Balance, Facing, Ghosts, Path, Info;
+        /// <summary>The guides: foot contact, balance area, facing, motion path and the view info.</summary>
+        public bool Contacts, Balance, Facing, Path, Info;
 
         /// <summary>True when any guide that needs the avatar's pose is on.</summary>
-        public bool AnyGuide => Contacts || Balance || Facing || Ghosts || Path || Info;
+        public bool AnyGuide => Contacts || Balance || Facing || Path || Info;
 
         /// <summary>While recording the view stays light: skeleton only.</summary>
         public bool Recording;

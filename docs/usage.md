@@ -57,14 +57,13 @@ The **Guides** chip under the 3D view opens a list of guides drawn over the avat
 
 - **Foot contact.** A ring under each foot in the limb colour, filled while the foot is planted and dashed while it is lifted. Contacts in a take are found as the Foot lock cleanup finds them: the sole within 4 cm of its ground level and slower than 0.3 m/s. A planted foot shows how far it has slid since touchdown from 1 cm, in amber from 2 cm. A foot more than 1 cm below the floor turns red and shows its depth.
 - **Balance area.** The outline of the planted feet (the base of support): green while the centre of mass is over it, amber when not. Walking leaves it between steps; in a still stance, amber points at a pose a body could not hold.
-- **Ghosts.** Off by default. Faint figures of the avatar 0.3 s before and after the playhead, in a take.
 - **Facing.** An arrow on the floor in the direction the hips face.
 - **Motion path.** The hips' path on the floor: 2 s back, and in a take 2 s ahead (dashed), with a tick every half second and footprints at each contact.
-- **View info.** The view's name, the frame and the playback rate while playing, the avatar's position, facing and ground speed, and the grid spacing, in the top-left corner. The grid's spacing follows the zoom.
+- **View info.** The view's name, the frame with the take's frame rate (while playing, the rate the view plays at), the avatar's position, facing and ground speed, and the grid spacing, in the top-left corner. The grid's spacing follows the zoom.
 
-The **Feet** lane on the timeline shows the same contacts for the whole take: the left foot above, the right below, and in amber the contacts where the foot slid 2 cm or more.
+The **L foot** and **R foot** lanes on the timeline show the same contacts for the whole take, in amber where the foot slid 2 cm or more.
 
-The axis gizmo in the top-right corner turns with the camera. Hovering it names the view a click picks. Click an axis to look from that side (+Z is the front of the avatar); click it again for the opposite side. Click the gizmo between the axes, or drag in the view, to go back to the perspective view. The camera follows the avatar; panning stops that until **F** or a double-click frames the avatar again.
+The axis gizmo in the top-right corner turns with the camera. Hovering it names the view a click picks. Click an axis to look from that side (+Z is the front of the avatar); click it again for the opposite side. Click the gizmo between the axes, or drag in the view, to go back to the perspective view. The camera always follows the avatar: panning moves the view beside it, and **F** or a double-click centres it again.
 
 ## Adjust a recorded take
 

@@ -113,8 +113,8 @@ namespace VRMR.App.Controls
 
         double LossLaneY(TimelineViewModel m)
         {
-            // the coverage lanes and the Feet lane
-            return RulerHeight + 6 + ((m.Data?.Lanes.Count ?? 2) + 1) * LaneHeight;
+            // the coverage lanes and the two foot lanes
+            return RulerHeight + 6 + ((m.Data?.Lanes.Count ?? 2) + 2) * LaneHeight;
         }
 
         /// <summary>
@@ -362,7 +362,7 @@ namespace VRMR.App.Controls
                         y += LaneHeight;
                     }
 
-                    // foot contacts of the solve: the left foot above, the right below, a slide of 2 cm or more in amber
+                    // foot contacts of the solve, a lane per foot; a slide of 2 cm or more in amber
                     foreach (var contact in m.Contacts)
                     {
                         double x0 = X(contact.Start), x1 = X(contact.End);
@@ -371,10 +371,10 @@ namespace VRMR.App.Controls
                             ? "WarningBrush"
                             : contact.Right ? "LimbRightBrush" : "LimbLeftBrush";
                         c.FillRectangle(_brushes.Faded(brush, 0.75),
-                            new Rect(x0, contact.Right ? y + 7 : y + 2, Math.Max(1, x1 - x0), 5), 1);
+                            new Rect(x0, (contact.Right ? y + LaneHeight : y) + 2, Math.Max(1, x1 - x0), LaneHeight - 4), 2);
                     }
 
-                    y += LaneHeight;
+                    y += 2 * LaneHeight;
 
                     // tracking loss per tracker: repaired in red, kept as recorded in grey
                     foreach (var g in data.Gaps)
@@ -504,7 +504,9 @@ namespace VRMR.App.Controls
                     ly += LaneHeight;
                 }
 
-                Text(c, "Feet", 12, ly, "TextSecondaryBrush");
+                Text(c, "L foot", 12, ly, "TextSecondaryBrush");
+                ly += LaneHeight;
+                Text(c, "R foot", 12, ly, "TextSecondaryBrush");
                 ly += LaneHeight;
 
                 Text(c, "Tracking loss", 12, ly, "TextSecondaryBrush");

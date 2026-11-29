@@ -183,6 +183,7 @@ namespace VRMR.App.Viewport
             _guides.ShowTake(scene, o, c, f, d, track);
             scene.InfoFrame = Frame;
             scene.InfoLastFrame = LastFrame;
+            scene.InfoFps = c.Fps;
             if (BenchmarkDevices is { } devices) devices.Fill(scene, Clock.Now);
             view.SceneChanged();
             return true;
@@ -337,9 +338,25 @@ namespace VRMR.App.Viewport
                 {
                     Pose = new Pose(m.TransformPoint(s.Pose.pos * k), (m.rot * s.Pose.rot).Normalized),
                     Tint = MarkerTint.Station, Kind = MarkerKind.BaseStation,
+                    RenderModel = StationModel(s),
                     Size = k, FovL = s.FovL, FovR = s.FovR, FovT = s.FovT, FovB = s.FovB, NoDropLine = true
                 });
             return approx && wanted ? "Room: SteamVR's room as it is now (this take didn't record its own)" : "";
+        }
+
+        /// <summary>
+        ///     A base station's render model: as recorded, else the one SteamVR reported for the same station, else told
+        ///     apart by its field of view (2.0 stations see about 160° across, 1.0 stations about 120°).
+        /// </summary>
+        string StationModel(SteamVRRoom.Station s)
+        {
+            if (!string.IsNullOrEmpty(s.RenderModel)) return s.RenderModel;
+            var known = _rooms.Known;
+            if (known != null)
+                foreach (var other in known.BaseStations)
+                    if (other.Serial == s.Serial && !string.IsNullOrEmpty(other.RenderModel))
+                        return other.RenderModel;
+            return s.FovL > 0 && s.FovL + s.FovR < 140 ? "lh_basestation_vive" : "lh_basestation_valve_gen2";
         }
 
         /// <summary>The avatar as the view shows it at the playhead (placement included). False when no body is solved.</summary>

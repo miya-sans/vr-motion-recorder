@@ -110,16 +110,12 @@ namespace VRMR.Render
             var main = frame.Main;
             bool guides = main != null && main.Guides.Valid;
             if (guides) FloorGuides(batch, main, toggles);
-            for (int i = 0; i < frame.Actors.Count; i++)
-                if (frame.Actors[i].Style == ActorStyle.Ghost)
-                    Ghost(batch, frame.Actors[i]);
             draw.UnderMeshVertices = batch.Count;
 
             _count = 0;
             for (int i = 0; i < frame.Actors.Count; i++)
             {
                 var a = frame.Actors[i];
-                if (a.Style == ActorStyle.Ghost) continue;
                 if (a.Style == ActorStyle.Figure)
                 {
                     Figure(a);
@@ -544,9 +540,13 @@ namespace VRMR.Render
             var b = _info;
             b.Clear();
             if (frame.InfoFrame >= 0)
-                b.Append("Frame ").Append(frame.InfoFrame).Append(" / ").Append(frame.InfoLastFrame)
-                    .Append(t.Fps > 0 ? "   " : "\n");
-            if (t.Fps > 0) Number(b, t.Fps, "0").Append(" fps\n");
+            {
+                b.Append("Frame ").Append(frame.InfoFrame).Append(" / ").Append(frame.InfoLastFrame);
+                if (t.Fps > 0) Number(b.Append("   playing at "), t.Fps, "0").Append(" fps");
+                else if (frame.InfoFps > 0) Number(b.Append("   "), frame.InfoFps, "0.#").Append(" fps");
+                b.Append('\n');
+            }
+            else if (t.Fps > 0) Number(b, t.Fps, "0").Append(" fps\n");
             var a = frame.Main;
             if (a != null && a.Guides.Valid)
             {
@@ -684,18 +684,6 @@ namespace VRMR.Render
                     ref var it = ref Add(Circle, c.z, _theme.BoneCenter, layout.HeadRadius * _cam.Scale(c.z));
                     it.A = _cam.FromCamera(c);
                 }
-            }
-        }
-
-        /// <summary>A faint skeleton drawn straight into the floor pass, so the meshes cover it.</summary>
-        void Ghost(VectorBatch batch, ActorView a)
-        {
-            var layout = SkeletonLayout.For(a.Profile);
-            var pos = a.NodePos;
-            foreach (var s in layout.Human)
-            {
-                if (s.Finger || !_cam.Segment(pos[s.From], pos[s.To], out var pa, out var pb, out float d)) continue;
-                batch.Line(pa, pb, a.FigureColor, MathX.Clamp(0.02f * _cam.Scale(Math.Max(0.1f, d)), Px, 6f * Px));
             }
         }
 

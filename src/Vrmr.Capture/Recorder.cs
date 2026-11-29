@@ -703,6 +703,7 @@ namespace VRMR
                     if (d.IsBaseStation && d.HasPose)
                         r.BaseStations.Add(new SteamVRRoom.Station
                         {
+                            RenderModel = d.RenderModel,
                             Serial = d.Serial, Pose = new Pose(d.Pos, d.Rot), FovL = d.FovL, FovR = d.FovR,
                             FovT = d.FovT, FovB = d.FovB
                         });

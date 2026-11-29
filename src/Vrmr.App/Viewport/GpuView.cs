@@ -131,14 +131,6 @@ namespace VRMR.App.Viewport
                             a.Face.Set(kv.Key, kv.Value);
                     a.HiddenParts = HiddenParts(model, p);
                 }
-
-                for (int i = 0; o.Ghosts && !o.Recording && i < s.GhostCount; i++)
-                {
-                    var ghost = f.AddActor(p, null);
-                    Array.Copy(s.GhostPos[i], ghost.NodePos, ghost.NodePos.Length);
-                    ghost.Style = ActorStyle.Ghost;
-                    ghost.FigureColor = (ViewTheme?.TextDim ?? new Rgba(148, 152, 166)).WithAlpha(110);
-                }
             }
 
             var theme = ViewTheme;
@@ -152,6 +144,7 @@ namespace VRMR.App.Viewport
                 });
             if (s.PlayArea != null) f.PlayArea.AddRange(s.PlayArea);
             f.InfoFrame = s.InfoFrame;
+            f.InfoFps = s.InfoFps;
             f.InfoLastFrame = s.InfoLastFrame;
             f.Recording = o.Recording;
             Submit(f);

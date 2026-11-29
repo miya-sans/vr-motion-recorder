@@ -97,10 +97,7 @@ namespace VRMR.Render
         Full,
 
         /// <summary>A plain skeleton in one colour (the other actors of a scene); the toggles do not affect it.</summary>
-        Figure,
-
-        /// <summary>A faint skeleton in one colour under the meshes (the main actor a moment before or after).</summary>
-        Ghost
+        Figure
     }
 
     /// <summary>
@@ -233,6 +230,9 @@ namespace VRMR.Render
         /// <summary>Shown in the centre when the frame has no actor and no device.</summary>
         public string EmptyText;
 
+        /// <summary>The take's frame rate the view info names while paused; 0 for none.</summary>
+        public float InfoFps;
+
         /// <summary>The frame number and the last frame shown in the view info; -1 shows none.</summary>
         public int InfoFrame = -1, InfoLastFrame;
 
@@ -283,6 +283,7 @@ namespace VRMR.Render
             Footprints.Clear();
             InfoFrame = -1;
             InfoLastFrame = 0;
+            InfoFps = 0;
             Overlay.Clear();
             OverlayRight.Clear();
             EmptyText = null;

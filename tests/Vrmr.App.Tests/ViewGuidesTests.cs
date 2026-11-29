@@ -157,8 +157,8 @@ namespace VRMR.App.Tests
             var scene = new ViewScene();
             scene.SetProfile(p);
             clip.EvaluateNodes(30, scene.NodePos, scene.NodeRot);
-            new PoseGuides().ShowTake(scene, new ViewOptions { Contacts = true, Path = true, Ghosts = true }, clip,
-                30, Pose.Identity, track);
+            new PoseGuides().ShowTake(scene, new ViewOptions { Contacts = true, Path = true }, clip, 30,
+                Pose.Identity, track);
             Assert.True(scene.Guides.Valid);
             Assert.Equal(1, scene.Guides.Left.Contact);
             Assert.Equal(0, scene.Guides.Speed, 3);
@@ -166,9 +166,6 @@ namespace VRMR.App.Tests
             Assert.Equal(15, scene.PathNow);
             Assert.Equal(15, scene.PathTick);
             Assert.NotEmpty(scene.Footprints);
-            // ghosts 0.3 s (18 frames) before and after: the jump starts at frame 60, so both stand
-            Assert.Equal(2, scene.GhostCount);
-            Assert.Equal(scene.NodePos[p.Human[HumanBones.Hips]], scene.GhostPos[0][p.Human[HumanBones.Hips]]);
 
             new PoseGuides().ShowTake(scene, new ViewOptions(), clip, 30, Pose.Identity, track);
             Assert.False(scene.Guides.Valid);
