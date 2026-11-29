@@ -433,29 +433,30 @@ namespace VRMR.App.Tests
             using var rig = new Rig(s => s["watchCalibrations"] = false);
             rig.Shell.RecordDelayIndex = 2;
             rig.Shell.CalibrationDelayIndex = 0;
-            Assert.Equal("Watcher disabled", rig.Shell.LiveCalibrationText);
+            Assert.Equal("Watcher disabled", rig.Shell.LiveCalibrationStatus);
             Assert.False(rig.Shell.CanCalibrate);
             rig.Shell.CalibrationDelayIndex = index;
+            Assert.Empty(rig.Shell.LiveCalibrationStatus);
             rig.Host.SettingsStore.Flush();
             var settings = Settings.Load(rig.Host.Options.Paths);
             Assert.Equal(3, settings.RecordCountdownSeconds);
             Assert.Equal(seconds, settings.CalibrationCountdownSeconds);
             rig.Shell.CalibrateLiveCommand.Execute(null);
-            Assert.Equal("—", rig.Shell.CalibrationAge);
+            Assert.Equal("Last: —", rig.Shell.CalibrationAge);
             rig.AttachSteamVr();
             rig.Feed();
             rig.Shell.CalibrateLiveCommand.Execute(null);
             for (int i = seconds; i > 0; i--)
             {
                 Assert.Equal($"Calibrate {i} s", rig.Shell.LiveCalibrationText);
-                Assert.Equal("—", rig.Shell.CalibrationAge);
+                Assert.Equal("Last: —", rig.Shell.CalibrationAge);
                 rig.Ui.Advance(1);
             }
 
-            Assert.True(rig.WaitFor(() => rig.Shell.CalibrationAge == "0 min"));
+            Assert.True(rig.WaitFor(() => rig.Shell.CalibrationAge == "Last: 0 min ago"));
             var saved = Assert.Single(rig.Host.Recorder.Calibrations.List());
-            Assert.Equal("0 min", ShellViewModel.CalibrationAgeText(saved.CreatedUtc, saved.CreatedUtc.AddSeconds(59)));
-            Assert.Equal("1 min", ShellViewModel.CalibrationAgeText(saved.CreatedUtc, saved.CreatedUtc.AddMinutes(1)));
+            Assert.Equal("Last: 0 min ago", ShellViewModel.CalibrationAgeText(saved.CreatedUtc, saved.CreatedUtc.AddSeconds(59)));
+            Assert.Equal("Last: 1 min ago", ShellViewModel.CalibrationAgeText(saved.CreatedUtc, saved.CreatedUtc.AddMinutes(1)));
         }
 
         [Fact]
@@ -475,9 +476,9 @@ namespace VRMR.App.Tests
             library.Save(fromTake);
             using var host = data.NewHost(ui);
             var shell = new ShellViewModel(host);
-            Assert.True(ui.WaitFor(() => shell.CalibrationAge == "4 min"));
+            Assert.True(ui.WaitFor(() => shell.CalibrationAge == "Last: 4 min ago"));
             shell.CalibrateLiveCommand.Execute(null);
-            Assert.Equal("4 min", shell.CalibrationAge);
+            Assert.Equal("Last: 4 min ago", shell.CalibrationAge);
         }
 
         [Fact]
@@ -485,11 +486,12 @@ namespace VRMR.App.Tests
         {
             using var rig = new Rig();
             rig.Shell.CalibrationDelayIndex = 0;
-            Assert.Equal("SteamVR offline", rig.Shell.LiveCalibrationText);
+            Assert.Equal("SteamVR offline", rig.Shell.LiveCalibrationStatus);
             rig.AttachSteamVr();
             rig.Feed();
             rig.Ui.Advance(1);
-            Assert.Equal(rig.Host.Recorder.Calib.Status, rig.Shell.LiveCalibrationText);
+            Assert.Equal(rig.Host.Recorder.Calib.Status, rig.Shell.LiveCalibrationStatus);
+            Assert.Equal("Calibrate", rig.Shell.LiveCalibrationText);
             Assert.False(rig.Shell.CanCalibrate);
             Assert.Equal(0, rig.Host.Calibration.CaptureCountdown);
         }

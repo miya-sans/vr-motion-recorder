@@ -76,7 +76,7 @@ namespace VRMR.App.ViewModels
     {
         static readonly int[] CountdownSeconds = [0, 1, 3, 5];
 
-        [ObservableProperty] string _calibrationAge = "—";
+        [ObservableProperty] string _calibrationAge = "Last: —";
         [ObservableProperty] bool _hasProgress;
         [ObservableProperty] bool _helpOpen;
         [ObservableProperty] bool _inspectorOpen;
@@ -84,6 +84,7 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] bool _isRecording;
         [ObservableProperty] bool _libraryOpen;
         [ObservableProperty] double _libraryWidth;
+        [ObservableProperty] string _liveCalibrationStatus = "";
         [ObservableProperty] string _liveCalibrationText = "Calibrate";
         [ObservableProperty] bool _progressIndeterminate;
         [ObservableProperty] string _progressText = "";
@@ -188,14 +189,18 @@ namespace VRMR.App.ViewModels
             var calibration = Host.Calibration;
             OnPropertyChanged(nameof(CanCalibrate));
             OnPropertyChanged(nameof(CanSetCalibrationDelay));
-            LiveCalibrationText = calibration.CaptureCountdown > 0 ? $"Calibrate {calibration.CaptureCountdown} s" :
-                CalibrationDelayIndex > 0 ? "Calibrate" : CalibrationSyncStatus();
+            LiveCalibrationText = calibration.CaptureCountdown > 0
+                ? $"Calibrate {calibration.CaptureCountdown} s"
+                : "Calibrate";
             CalibrationAge = CalibrationAgeText(calibration.LastCalibrationUtc, DateTime.UtcNow);
+            LiveCalibrationStatus = CalibrationDelayIndex == 0 ? CalibrationSyncStatus() : "";
         }
 
         internal static string CalibrationAgeText(DateTime? timestamp, DateTime now)
         {
-            return timestamp.HasValue ? $"{Math.Max(0, (long)(now - timestamp.Value).TotalMinutes)} min" : "—";
+            return timestamp.HasValue
+                ? $"Last: {Math.Max(0, (long)(now - timestamp.Value).TotalMinutes)} min ago"
+                : "Last: —";
         }
 
         string CalibrationSyncStatus()

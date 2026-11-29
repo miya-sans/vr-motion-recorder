@@ -132,7 +132,9 @@ namespace VRMR.App.Tests
                 var library = s.Shell.Library;
                 var record = s.Window.FindControl<Button>("RecordButton");
                 var recordDelay = s.Window.FindControl<ComboBox>("RecordDelay");
+                var calibrate = s.Window.FindControl<Button>("CalibrateButton");
                 var calibrationDelay = s.Window.FindControl<ComboBox>("CalibrationDelay");
+                var calibrationStatus = s.Window.FindControl<TextBlock>("CalibrationStatus");
                 Assert.False(record.IsEffectivelyVisible);
 
                 await takes.ToggleLiveCommand.ExecuteAsync(null);
@@ -144,7 +146,9 @@ namespace VRMR.App.Tests
                 recordDelay.SelectedIndex = 2;
                 calibrationDelay.SelectedIndex = 0;
                 Assert.Equal(3, s.Host.Settings.RecordCountdownSeconds);
-                Assert.Equal("Live sources off", s.Shell.LiveCalibrationText);
+                Assert.False(calibrate.IsEnabled);
+                Assert.Equal("Calibrate", calibrate.Content);
+                Assert.Equal("Live sources off", calibrationStatus.Text);
                 Assert.False(takes.HasTake);
                 Assert.Null(library.Selected);
                 Assert.Null(s.Window.Viewport.Scene.Profile); // nothing of the take stays in the view

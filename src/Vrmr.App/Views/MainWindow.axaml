@@ -113,8 +113,8 @@
                 <Panel IsVisible="{Binding !ShowLiveTransport}">
                   <takes:TransportBar DataContext="{Binding Takes}" />
                 </Panel>
-                <Grid IsVisible="{Binding ShowLiveTransport}" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto"
-                      HorizontalAlignment="Left" Height="40" Margin="8,0">
+                <Grid IsVisible="{Binding ShowLiveTransport}" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*"
+                      Height="40" Margin="8,0">
                   <c:IconButton x:Name="RecordButton" Classes="record" Classes.recording="{Binding IsRecording}"
                                 Icon="{DynamicResource Icon.RecordSolid}" IconFilled="True"
                                 Content="{Binding RecordText}" Command="{Binding ToggleRecordCommand}"
@@ -127,10 +127,9 @@
                     <ComboBoxItem>3 s</ComboBoxItem>
                     <ComboBoxItem>5 s</ComboBoxItem>
                   </ComboBox>
-                  <Button Grid.Column="2" Command="{Binding CalibrateLiveCommand}" IsEnabled="{Binding CanCalibrate}"
-                          Margin="8,0,0,0" MaxWidth="155" VerticalAlignment="Center" ToolTip.Tip="{Binding LiveCalibrationText}">
-                    <TextBlock Text="{Binding LiveCalibrationText}" TextTrimming="CharacterEllipsis" />
-                  </Button>
+                  <Button x:Name="CalibrateButton" Grid.Column="2" Command="{Binding CalibrateLiveCommand}"
+                          IsEnabled="{Binding CanCalibrate}" Content="{Binding LiveCalibrationText}"
+                          Margin="8,0,0,0" VerticalAlignment="Center" />
                   <ComboBox x:Name="CalibrationDelay" Grid.Column="3" SelectedIndex="{Binding CalibrationDelayIndex}" VerticalAlignment="Center"
                             IsEnabled="{Binding CanSetCalibrationDelay}" ToolTip.Tip="Calibration countdown"
                             AutomationProperties.Name="Calibration countdown">
@@ -141,6 +140,9 @@
                   </ComboBox>
                   <TextBlock Grid.Column="4" Text="{Binding CalibrationAge}" Classes="secondary tabular"
                              Margin="8,0,0,0" VerticalAlignment="Center" ToolTip.Tip="Minutes since last calibration" />
+                  <TextBlock x:Name="CalibrationStatus" Grid.Column="5" Text="{Binding LiveCalibrationStatus}"
+                             Classes="secondary" Margin="8,0,0,0" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LiveCalibrationStatus}" />
                 </Grid>
               </Panel>
               <ContentControl x:Name="SceneTransportHost" IsVisible="{Binding IsScene}" ClipToBounds="True" />
