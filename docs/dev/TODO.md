@@ -30,6 +30,16 @@ The open avatar-selection and calibration work is described in the [Record desig
 - [ ] Verify SteamVR connection, device roles, play area, base stations, controller/finger input and reconnection after a restart. [SteamVR-only Live checklist](validation.md#check-steamvr-only-live-transitions)
 - [ ] With VRChat closed, record a performance including a tracker dropout, reopen it and export it. Measure preview CPU cost and check for lost samples.
 
+## Recording review and timeline
+
+- [ ] Rename the recording file when its name is set.
+- [ ] Append `Part 1`, `Part 2`, and so on to generated part names.
+- [ ] Make **Start here** and **End here** trim a part only when editing that part. Preserve parts when trimming the full take.
+- [ ] Start editing a part when it is double-clicked.
+- [ ] Rename the timeline’s **Stretch** mode to **Selection**.
+- [ ] Preserve the timeline selection when the playhead moves.
+- [ ] Add buttons and keyboard shortcuts to fit the zoom to the full timeline or the selection.
+
 ## Scene editing
 
 The [Scene workspace design](tab-ui-design.md#scene-workspace) tracks the desktop features identified in the WinForms parity audit and links to the existing engine code.
