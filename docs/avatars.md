@@ -83,7 +83,7 @@ The files are kept in a `face-animator` folder next to the model. The app reads 
 
 With a base model, the 3D view shows the avatar's own meshes with their skin weights and textures, and the face driven by the recorded face tracking. The mesh is skinned with the FBX's bind poses, converted the way Unity's importer does it, so the preview deforms like the avatar in Unity (on a test avatar the bind skeleton is within 1.4 mm RMS of the rest skeleton).
 
-- Single meshes can be hidden (an outfit piece, say), and the choice is remembered.
+- Single meshes can be hidden (an outfit piece, say) under **Take → Body → Meshes**. The choice is kept per avatar and is part of undo. **Hair**, **Clothes**, **Underwear** and **Kemono** (ears, tail, horns, wings) show or hide every mesh of that kind at once, and **Show all** brings every mesh back; the kind comes from the mesh's name, else its materials' names, following the naming common in avatar packages.
 - Outfit changes made in Unity by build-time tools or prefab overrides are not part of the FBX, so the view shows the model's stock outfit.
 - While recording, the view shows the skeleton only, to stay light.
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,9 +34,16 @@ namespace VRMR.App.Services
         /// <summary>Wait after the last edit before solving again.</summary>
         public static readonly TimeSpan SolveDelay = TimeSpan.FromMilliseconds(350);
 
+        /// <summary>How much memory the solves kept for going back to them may take (estimated).</summary>
+        public const long SolveCacheBytes = 384L << 20;
+
         readonly AvatarLibrary _avatars;
 
         readonly SettingsStore _settings;
+
+        /// <summary>Finished solves by what they were solved from, the most recent last.</summary>
+        readonly List<(string Key, BakedClip Clip, long Ms)> _solved = new();
+
         readonly Debouncer _solveSoon;
         readonly List<TaskCompletionSource<bool>> _solveWaiters = new();
         readonly StatusService _status;
@@ -93,6 +101,15 @@ namespace VRMR.App.Services
 
         public EditHistory History { get; }
 
+        /// <summary>
+        ///     App state outside the take that undo and redo cover too (the meshes hidden in the 3D view): read for each
+        ///     undo step.
+        /// </summary>
+        public Func<Dictionary<string, object>> AppState { get; set; }
+
+        /// <summary>Puts back the <see cref="AppState" /> of an undo step.</summary>
+        public Action<Dictionary<string, object>> RestoreAppState { get; set; }
+
         internal Func<Task> PendingPreviewMesh { get; set; }
         internal BakedClip PlayheadClip { get; private set; }
         internal Func<double> PreviewSourceTime { get; set; }
@@ -124,14 +141,23 @@ namespace VRMR.App.Services
         // ------------------------------------------------------------------------------------------ open / close
 
         /// <summary>
-        ///     Opens a take file in the background; edits of the take open before are saved first. Returns false when it
-        ///     could not be read.
+        ///     Opens a take file in the background, or one of its parts; edits of the take open before are saved first.
+        ///     Returns false when it could not be read.
         /// </summary>
-        public async Task<bool> OpenAsync(string path, bool force = false)
+        public async Task<bool> OpenAsync(string path, bool force = false, string part = null)
         {
-            if (!force && Take?.FilePath != null &&
-                string.Equals(Take.FilePath, path, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!force && IsOpen(path, part)) return true;
             if (!force) await SaveIfDirtyAsync();
+            if (!force && !Dirty && Take?.FilePath != null &&
+                string.Equals(Take.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                // the whole take or another part of it is open and saved: its recording is already here
+                ++_openRun;
+                var whole = Take.ForFile();
+                Show(part != null ? whole.PartView(part) ?? whole : whole);
+                return true;
+            }
+
             int run = ++_openRun;
             Opening = true;
             SolveChanged?.Invoke();
@@ -158,8 +184,24 @@ namespace VRMR.App.Services
                 return false;
             }
 
+            if (TakeParts.Collapse(rec)) part = null; // a take is never split into one part
+            if (part != null)
+            {
+                var view = rec.PartView(part);
+                if (view == null)
+                    _status.Info($"That part of {rec.Name} is gone: the whole take is open.");
+                rec = view ?? rec;
+            }
+
             Show(rec);
             return true;
+        }
+
+        /// <summary>True when the take in this file (or the part of it, null for the whole take) is the open one.</summary>
+        public bool IsOpen(string path, string part = null)
+        {
+            return Take?.FilePath != null && Take.PartId == part &&
+                   string.Equals(Take.FilePath, path, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Makes a take in memory the open one (a take that was just recorded, or one a test built).</summary>
@@ -237,9 +279,7 @@ namespace VRMR.App.Services
         /// <summary>A copy of an edit list that can be changed without touching the original (the linked calibration is shared).</summary>
         public static EditList CloneEdits(EditList e)
         {
-            var copy = EditList.FromJson(Json.ParseObject(Json.Serialize(e.ToJson())));
-            if (e.Snapshot != null) copy.Snapshot = e.Snapshot;
-            return copy;
+            return e.Clone();
         }
 
         /// <summary>
@@ -249,6 +289,26 @@ namespace VRMR.App.Services
         public IDisposable Gesture()
         {
             return History.Gesture();
+        }
+
+        /// <summary>
+        ///     Replaces the take's parts (a part view's: its whole take's). The solve does not change; the step can be
+        ///     undone. <paramref name="what" /> is what listeners hear ("partEdge" while a part's edge is dragged).
+        /// </summary>
+        public void SetParts(List<TakePart> parts, string what = "parts")
+        {
+            var rec = Take;
+            if (rec == null) return;
+            rec.Parts = parts;
+            SetDirty(true);
+            if (!_restoring) History.Commit(Snapshot(), what == "partEdge" ? "parts" : what);
+            EditsChanged?.Invoke(what);
+        }
+
+        /// <summary>The <see cref="AppState" /> changed (a mesh was hidden): an undo step of the open take.</summary>
+        public void CommitAppState(string what)
+        {
+            if (Take != null && !_restoring) History.Commit(Snapshot(), what);
         }
 
         /// <summary>The take's name (shown in the library, used for export file names).</summary>
@@ -282,7 +342,9 @@ namespace VRMR.App.Services
             return Json.Serialize(new Dictionary<string, object>
             {
                 ["edits"] = rec.Edits.ToJson(),
-                ["roles"] = rec.Streams.Select(s => (object)s.BodyRole).ToList()
+                ["roles"] = rec.Streams.Select(s => (object)s.BodyRole).ToList(),
+                ["parts"] = rec.Parts.Select(p => (object)p.ToJson()).ToList(),
+                ["app"] = AppState?.Invoke()
             });
         }
 
@@ -304,6 +366,21 @@ namespace VRMR.App.Services
             _restoring = true;
             try
             {
+                var restoredParts = TakePart.ListFromJson(d.GetList("parts"));
+                bool partsChanged = !SameParts(rec.Parts, restoredParts);
+                if (partsChanged) rec.Parts = restoredParts;
+                var app = d.GetObj("app");
+                if (app != null && RestoreAppState != null && Json.Serialize(app) != Json.Serialize(AppState?.Invoke()))
+                    RestoreAppState(app);
+                if (SolveInputsSame(rec, d))
+                {
+                    // parts and app state are not solved from: no solve
+                    if (!partsChanged) return;
+                    SetDirty(true);
+                    EditsChanged?.Invoke("parts");
+                    return;
+                }
+
                 var old = rec.Edits.Snapshot;
                 var edits = EditList.FromJson(d.GetObj("edits"));
                 if (old != null && edits.Snapshot != null && edits.Snapshot.Id == old.Id) edits.Snapshot = old;
@@ -323,9 +400,27 @@ namespace VRMR.App.Services
             finally { _restoring = false; }
         }
 
+        static bool SameParts(List<TakePart> a, List<TakePart> b)
+        {
+            return Json.Serialize(a.Select(p => (object)p.ToJson()).ToList()) ==
+                   Json.Serialize(b.Select(p => (object)p.ToJson()).ToList());
+        }
+
+        /// <summary>The restored step changes nothing the solve reads: the edits and tracker roles are as they are now.</summary>
+        static bool SolveInputsSame(Recording rec, Dictionary<string, object> d)
+        {
+            var roles = d.GetList("roles");
+            return Json.Serialize(rec.Edits.ToJson()) == Json.Serialize(d.GetObj("edits")) && roles != null &&
+                   roles.Count == rec.Streams.Count &&
+                   rec.Streams.Select((s, i) => s.BodyRole == (roles[i] as string ?? "")).All(x => x);
+        }
+
         // ------------------------------------------------------------------------------------------ save / revert
 
-        /// <summary>Saves the edits into the take file in the background (the raw data is written back unchanged).</summary>
+        /// <summary>
+        ///     Saves the edits into the take file in the background (the raw data is written back unchanged). A part is
+        ///     saved into its whole take's file.
+        /// </summary>
         public async Task<bool> SaveAsync()
         {
             var rec = Take;
@@ -333,13 +428,15 @@ namespace VRMR.App.Services
             string path = rec.FilePath ?? Path.Combine(_settings.Value.RecordingsDir,
                 DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".vrmr");
             SetDirty(false);
+            var file = rec.ForFile();
             try
             {
                 await Task.Run(() =>
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
-                    RecordingIO.Save(rec, path);
+                    RecordingIO.Save(file, path);
                 });
+                rec.FilePath = path;
                 _status.Info($"Saved {rec.Name}");
                 return true;
             }
@@ -369,7 +466,7 @@ namespace VRMR.App.Services
             if (rec == null || !Dirty || rec.FilePath == null) return;
             try
             {
-                RecordingIO.Save(rec, rec.FilePath);
+                RecordingIO.Save(rec.ForFile(), rec.FilePath);
                 Dirty = false;
             }
             catch (Exception ex) { AppLog.Error("Save take on exit: " + ex); }
@@ -378,7 +475,7 @@ namespace VRMR.App.Services
         /// <summary>Reloads the take as it was last saved.</summary>
         public Task<bool> RevertAsync()
         {
-            return Take?.FilePath != null ? OpenAsync(Take.FilePath, true) : Task.FromResult(false);
+            return Take?.FilePath != null ? OpenAsync(Take.FilePath, true, Take.PartId) : Task.FromResult(false);
         }
 
         // ------------------------------------------------------------------------------------------ solve
@@ -420,7 +517,7 @@ namespace VRMR.App.Services
             }
         }
 
-        /// <summary>Solves again: after the usual pause, or right away.</summary>
+        /// <summary>Solves again: after the usual pause, or right away (also when the take was solved like this before).</summary>
         public void RequestSolve(bool now = false)
         {
             if (Take == null) return;
@@ -428,7 +525,7 @@ namespace VRMR.App.Services
             Solve = SolveState.Waiting;
             _progress = 0;
             SolveChanged?.Invoke();
-            if (now)
+            if (now || Solved(SolveKey(Take, MakeBakeOptions())) >= 0)
             {
                 _solveSoon.Cancel();
                 StartSolve();
@@ -472,6 +569,15 @@ namespace VRMR.App.Services
             var token = cancel.Token;
             int run = ++_solveRun, version = _editVersion;
             var options = MakeBakeOptions();
+            string key = SolveKey(rec, options);
+            int known = Solved(key);
+            if (known >= 0)
+            {
+                var (_, clip, ms) = _solved[known];
+                FinishSolve(rec, run, version, clip, null, ms, key);
+                return;
+            }
+
             bool previewIk = !_previewPlaying && Clip != null && (Clip.BodySource == "ik" || rec.Edits.BodySource == "ik" ||
                 rec.Edits.BodySource == "auto" && (rec.HasOpenVR || rec.HasVrcPoses));
             bool firstSolve = Clip == null;
@@ -546,7 +652,7 @@ namespace VRMR.App.Services
                     if (token.IsCancellationRequested) return;
                     if (!preview)
                     {
-                        FinishSolve(rec, run, version, clip, error, ms);
+                        FinishSolve(rec, run, version, clip, error, ms, key);
                         return;
                     }
 
@@ -665,7 +771,7 @@ namespace VRMR.App.Services
             });
         }
 
-        void FinishSolve(Recording rec, int run, int version, BakedClip clip, string error, long ms)
+        void FinishSolve(Recording rec, int run, int version, BakedClip clip, string error, long ms, string key)
         {
             if (run != _solveRun || Take != rec) return; // a newer solve or another take took over
             _queuePlayhead = null;
@@ -677,6 +783,7 @@ namespace VRMR.App.Services
                 Clip = clip;
                 _solvedVersion = version;
                 bool current = version == _editVersion;
+                if (current) Remember(key, clip, ms);
                 Solve = current ? SolveState.Done : SolveState.Waiting;
                 _progress = 1;
                 ClipChanged?.Invoke();
@@ -690,6 +797,65 @@ namespace VRMR.App.Services
                 SolveChanged?.Invoke();
                 CompleteWaiters(false);
             }
+        }
+
+        // ------------------------------------------------------------------------------------------ solves kept
+
+        /// <summary>
+        ///     Everything a solve is made from: the recording, its edits and tracker roles, the skeleton and the solve
+        ///     options. Two equal keys give the same clip.
+        /// </summary>
+        static string SolveKey(Recording rec, BakeOptions o)
+        {
+            var whole = rec.Whole ?? rec;
+            string skeleton = rec.Profile == null ? "" : Json.Serialize(rec.Profile.ToJson());
+            return Json.Serialize(new Dictionary<string, object>
+            {
+                ["take"] = rec.FilePath ?? "memory:" + RuntimeHelpers.GetHashCode(whole),
+                ["data"] = new List<object>
+                {
+                    rec.Duration, rec.Streams.Sum(st => st.Count), rec.Params.Sum(pt => pt.Count), rec.Humr.Count,
+                    rec.Hands[0].Count + rec.Hands[1].Count
+                },
+                ["extra"] = rec.Extra,
+                ["edits"] = rec.Edits.ToJson(),
+                ["roles"] = rec.Streams.Select(st => (object)st.BodyRole).ToList(),
+                ["profile"] = skeleton.Length + ":" + skeleton.GetHashCode(),
+                ["options"] = new List<object>
+                {
+                    (double)o.Fps, o.FaceNaming.ToString(), (double)o.EyeYaw, (double)o.EyePitch, (double)o.Smoothing,
+                    o.Calibration?.ToJson()
+                }
+            });
+        }
+
+        int Solved(string key)
+        {
+            return _solved.FindIndex(c => c.Key == key);
+        }
+
+        /// <summary>Keeps a finished solve; the oldest go once the kept ones would take too much memory.</summary>
+        void Remember(string key, BakedClip clip, long ms)
+        {
+            int known = Solved(key);
+            if (known >= 0) _solved.RemoveAt(known);
+            _solved.Add((key, clip, ms));
+            while (_solved.Count > 1 && _solved.Sum(c => SizeOf(c.Clip)) > SolveCacheBytes) _solved.RemoveAt(0);
+        }
+
+        static long SizeOf(BakedClip c)
+        {
+            return (long)c.Frames * (HumanBones.Count * 16 + 64 + (c.Trackers.Count + 2) * 32 +
+                                     (c.Face.Count + c.ParamValues.Count) * 4);
+        }
+
+        /// <summary>
+        ///     Drops the kept solves (the avatar library changed: a take may now be solved onto another skeleton). The
+        ///     clip on screen stays.
+        /// </summary>
+        public void ForgetSolves()
+        {
+            _solved.Clear();
         }
 
         void CompleteWaiters(bool ok)

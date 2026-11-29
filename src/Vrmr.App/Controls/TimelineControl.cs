@@ -52,8 +52,9 @@ namespace VRMR.App.Controls
 
     /// <summary>
     ///     The take timeline in source time: the whole recording with its trims (darkened), cuts (hatched), a selection,
-    ///     the playhead, lanes showing where each kind of data exists, tracker losses, face activity and flags for the
-    ///     moments worth knowing about. Custom-drawn; it redraws only when its model says something changed.
+    ///     the playhead, lanes showing where each kind of data exists, tracker losses, the take's parts, face activity
+    ///     and flags for the moments worth knowing about. Custom-drawn; it redraws only when its model says something
+    ///     changed.
     /// </summary>
     public sealed class TimelineControl : Control
     {
@@ -115,6 +116,24 @@ namespace VRMR.App.Controls
             return RulerHeight + 6 + (m.Data?.Lanes.Count ?? 3) * LaneHeight;
         }
 
+        /// <summary>
+        ///     The part edge under the pointer on the Parts lane: a start just right of it, an end just left of it, so two
+        ///     parts that meet can each be grabbed.
+        /// </summary>
+        (string Id, bool Start)? PartEdgeAt(TimelineViewModel m, Point p)
+        {
+            double y = LossLaneY(m) + LaneHeight;
+            if (m.Parts.Count == 0 || p.Y < y || p.Y >= y + LaneHeight) return null;
+            foreach (var part in m.Parts)
+            {
+                double xs = X(part.Start), xe = X(part.End);
+                if (p.X >= xs - 2 && p.X < xs + HandleGrab) return (part.Id, true);
+                if (p.X <= xe + 2 && p.X > xe - HandleGrab) return (part.Id, false);
+            }
+
+            return null;
+        }
+
         // ------------------------------------------------------------------------------------------ input
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -133,7 +152,12 @@ namespace VRMR.App.Controls
             }
             else if (props.IsLeftButtonPressed)
             {
-                if (Math.Abs(p.X - X(m.TrimIn)) < HandleGrab)
+                if (PartEdgeAt(m, p) is { } edge)
+                {
+                    _drag = Drag.PartEdge;
+                    m.BeginPartDrag(edge.Id, edge.Start);
+                }
+                else if (Math.Abs(p.X - X(m.TrimIn)) < HandleGrab)
                 {
                     _drag = Drag.TrimIn;
                     m.BeginTrimDrag();
@@ -172,7 +196,8 @@ namespace VRMR.App.Controls
             var p = e.GetPosition(this);
             if (_drag == Drag.None)
             {
-                bool onHandle = Math.Abs(p.X - X(m.TrimIn)) < HandleGrab || Math.Abs(p.X - X(m.TrimOut)) < HandleGrab;
+                bool onHandle = Math.Abs(p.X - X(m.TrimIn)) < HandleGrab || Math.Abs(p.X - X(m.TrimOut)) < HandleGrab ||
+                                PartEdgeAt(m, p) != null;
                 Cursor = onHandle ? new Cursor(StandardCursorType.SizeWestEast) : Cursor.Default;
                 var flag = FlagAt(m, p);
                 if (flag != _hoverFlag)
@@ -196,6 +221,7 @@ namespace VRMR.App.Controls
                     break;
                 case Drag.TrimIn: m.DragTrimIn(t); break;
                 case Drag.TrimOut: m.DragTrimOut(t); break;
+                case Drag.PartEdge: m.DragPartEdge(t); break;
                 case Drag.Pan: m.Pan((p.X - _lastX) / Math.Max(1, Right - Left) * (m.ViewEnd - m.ViewStart)); break;
             }
 
@@ -213,12 +239,19 @@ namespace VRMR.App.Controls
             m.Preview(null);
             var p = e.GetPosition(this);
             if (drag == Drag.TrimIn || drag == Drag.TrimOut) m.EndTrimDrag();
+            else if (drag == Drag.PartEdge) m.EndPartDrag();
             else if (drag == Drag.Select && !m.HasSelection)
             {
                 // a click on a shaded span (a tracking loss, VRChat's calibration mode) selects it, ready for Cut or Keep
-                double t = T(p.X), lossY = LossLaneY(m);
-                double[] span = m.SpanAt(t, p.Y >= lossY && p.Y < lossY + LaneHeight);
-                if (span != null)
+                double t = T(p.X), lossY = LossLaneY(m), partsY = lossY + LaneHeight;
+                bool onParts = m.Parts.Count > 0 && p.Y >= partsY && p.Y < partsY + LaneHeight;
+                double[] span = m.SpanAt(t, p.Y >= lossY && p.Y < partsY, onParts);
+                if (span != null && onParts)
+                {
+                    m.SelectPart(TakeParts.PartAt(m.Take.Whole ?? m.Take, t) ?? m.Take.PartId);
+                    m.Scrub(span[0]);
+                }
+                else if (span != null)
                 {
                     m.SetSelection(span[0], span[1]);
                     m.Scrub(span[0]);
@@ -236,6 +269,7 @@ namespace VRMR.App.Controls
             base.OnPointerCaptureLost(e);
             Model?.Preview(null);
             if (_drag == Drag.TrimIn || _drag == Drag.TrimOut) Model?.EndTrimDrag();
+            else if (_drag == Drag.PartEdge) Model?.EndPartDrag();
             _drag = Drag.None;
         }
 
@@ -339,6 +373,31 @@ namespace VRMR.App.Controls
                     }
 
                     y += LaneHeight;
+                    // the parts of the take, the one being worked on highlighted
+                    var parts = m.Parts;
+                    if (parts.Count > 0)
+                    {
+                        // selected: solid; under the playhead: tinted and outlined
+                        string selected = m.SelectedPart, under = m.PlayheadPart;
+                        foreach (var part in parts)
+                        {
+                            bool sel = part.Id == selected, here = part.Id == under;
+                            double x0 = X(part.Start), x1 = X(part.End);
+                            var r = new Rect(x0, y + 2, Math.Max(2, x1 - x0 - 1), LaneHeight - 4);
+                            c.FillRectangle(
+                                sel ? _brushes.Faded("AccentBrush", 0.85) :
+                                here ? _brushes.Faded("AccentBrush", 0.25) : _brushes.Faded("TextSecondaryBrush", 0.35),
+                                r, 2);
+                            if (here && !sel) c.DrawRectangle(null, new Pen(_brushes["AccentBrush"]), r, 2);
+                            if (r.Width > 60)
+                                using (c.PushClip(r))
+                                    Text(c, part.Name, x0 + 4, y + 1,
+                                        sel ? "TextBrush" : here ? "AccentBrush" : "TextSecondaryBrush", 9);
+                        }
+
+                        y += LaneHeight;
+                    }
+
                     // face activity
                     if (data.FaceActivity != null)
                     {
@@ -432,10 +491,16 @@ namespace VRMR.App.Controls
 
                 Text(c, "Tracking loss", 12, ly, "TextSecondaryBrush");
                 ly += LaneHeight;
+                if (m.Parts.Count > 0)
+                {
+                    Text(c, "Parts", 12, ly, "TextSecondaryBrush");
+                    ly += LaneHeight;
+                }
+
                 if (data.FaceActivity != null) Text(c, "Face", 12, ly, "TextSecondaryBrush");
             }
         }
 
-        enum Drag { None, Scrub, Select, TrimIn, TrimOut, Pan }
+        enum Drag { None, Scrub, Select, TrimIn, TrimOut, PartEdge, Pan }
     }
 }

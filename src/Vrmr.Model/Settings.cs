@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace VRMR
@@ -86,7 +87,12 @@ namespace VRMR
         public bool
             OpenVRUtility = true; // utility app type (required for skeletal input); only connects to a running SteamVR
 
-        public List<string> PreviewHiddenMeshes = new();
+        /// <summary>
+        ///     The meshes left out of the 3D view, per avatar (its library id, else its model file): mesh names. The view
+        ///     reads it while drawing: replace the dictionary to change it.
+        /// </summary>
+        public Dictionary<string, List<string>> PreviewHiddenMeshes = new();
+
         public bool PreviewMesh = true, PreviewSkeleton; // avatar mesh from its FBX in the 3D view
         public bool PreviewWhileRecording = true;
         /// <summary>The shared root for relative library paths.</summary>
@@ -260,7 +266,11 @@ namespace VRMR
             BlenderPath = d.GetStr("blenderPath", BlenderPath);
             PreviewMesh = d.GetBool("previewMesh", PreviewMesh);
             PreviewSkeleton = d.GetBool("previewSkeleton", PreviewSkeleton);
-            PreviewHiddenMeshes = ToStrList(d.GetList("previewHiddenMeshes")) ?? PreviewHiddenMeshes;
+            var hidden = d.GetObj("previewHiddenMeshes");
+            if (hidden != null)
+                foreach (var kv in hidden)
+                    if (ToStrList(kv.Value as List<object>) is { Count: > 0 } names)
+                        PreviewHiddenMeshes[kv.Key] = names;
             ShowDevices = d.GetBool("showDevices", ShowDevices);
             ShowHmdModel = d.GetBool("showHmdModel", ShowHmdModel);
             ShowPlayArea = d.GetBool("showPlayArea", ShowPlayArea);
@@ -350,7 +360,8 @@ namespace VRMR
             d["blenderPath"] = BlenderPath;
             d["previewMesh"] = PreviewMesh;
             d["previewSkeleton"] = PreviewSkeleton;
-            d["previewHiddenMeshes"] = new List<object>(PreviewHiddenMeshes);
+            d["previewHiddenMeshes"] = PreviewHiddenMeshes.Where(kv => kv.Value.Count > 0)
+                .ToDictionary(kv => kv.Key, kv => (object)new List<object>(kv.Value));
             d["showDevices"] = ShowDevices;
             d["showHmdModel"] = ShowHmdModel;
             d["showPlayArea"] = ShowPlayArea;

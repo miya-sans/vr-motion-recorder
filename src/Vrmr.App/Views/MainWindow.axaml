@@ -115,11 +115,18 @@
                 </Panel>
                 <Grid IsVisible="{Binding ShowLiveTransport}" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*"
                       Height="40" Margin="8,0">
-                  <c:IconButton x:Name="RecordButton" Classes="record" Classes.recording="{Binding IsRecording}"
-                                Icon="{DynamicResource Icon.RecordSolid}" IconFilled="True"
-                                Content="{Binding RecordText}" Command="{Binding ToggleRecordCommand}"
-                                ToolTip.Tip="{Binding RecordTip}" MinWidth="100" VerticalAlignment="Center"
-                                FontFeatures="{DynamicResource TabularFigures}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <c:IconButton x:Name="RecordButton" Classes="record" Classes.recording="{Binding IsRecording}"
+                                  Icon="{DynamicResource Icon.RecordSolid}" IconFilled="True"
+                                  Content="{Binding RecordText}" Command="{Binding ToggleRecordCommand}"
+                                  ToolTip.Tip="{Binding RecordTip}" MinWidth="100" VerticalAlignment="Center"
+                                  FontFeatures="{DynamicResource TabularFigures}" />
+                    <c:IconButton x:Name="SplitRecordingButton" Classes="outlined"
+                                  Icon="{DynamicResource Icon.SplitPlayhead}" Content="{Binding SplitText}"
+                                  Command="{Binding SplitRecordingCommand}" IsVisible="{Binding IsRecording}"
+                                  VerticalAlignment="Center"
+                                  ToolTip.Tip="Split the take here without stopping. When the recording stops, each stretch is a part of the take, listed under it." />
+                  </StackPanel>
                   <ComboBox x:Name="RecordDelay" Grid.Column="1" SelectedIndex="{Binding RecordDelayIndex}" VerticalAlignment="Center"
                             ToolTip.Tip="Recording countdown" AutomationProperties.Name="Recording countdown">
                     <ComboBoxItem>0 s</ComboBoxItem>
@@ -157,6 +164,16 @@
         <Panel Grid.Row="2" x:Name="TimelineHost" IsVisible="{Binding TimelineOpen}">
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsTakes}">
             <StackPanel Orientation="Horizontal" Spacing="12" Margin="12,2" IsVisible="{Binding Takes.HasTake}">
+              <Panel VerticalAlignment="Center" ToolTip.Tip="{Binding Takes.Inspector.ScopeTip}">
+                <Border Classes="badge" Margin="0" Background="{DynamicResource NeutralSoftBrush}"
+                        IsVisible="{Binding !Takes.Inspector.IsPart}">
+                  <TextBlock Text="{Binding Takes.Inspector.ScopeText}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </Border>
+                <Border Classes="badge" Margin="0" Background="{DynamicResource AccentSoftBrush}"
+                        IsVisible="{Binding Takes.Inspector.IsPart}">
+                  <TextBlock Text="{Binding Takes.Inspector.ScopeText}" Foreground="{DynamicResource AccentBrush}" />
+                </Border>
+              </Panel>
               <TextBlock Text="{Binding Takes.TimeText}" Classes="secondary tabular" ToolTip.Tip="{Binding Takes.TimeTip}" />
               <TextBlock x:Name="FrameCounter" Text="{Binding Takes.FrameText}" Classes="secondary tabular" />
             </StackPanel>

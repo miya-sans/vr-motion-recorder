@@ -35,6 +35,7 @@ Close any running instance that uses the same data folder before starting the be
 - The app records SteamVR device poses and tracking-state changes, plus finger motion through SteamVR Skeletal Input on supported controllers. It writes samples during recording and timestamps them on the same clock as any VRChat inputs.
 - Start or stop recording with **Record** in the Live transport or the global hotkey (**F9** by default).
 - The recording countdown selector beside **Record** offers 0, 1, 3 or 5 seconds; the same delay applies to the Record button and **F9**.
+- **Split**, beside **Record** while recording, splits the take at that moment without stopping. When the recording stops, each stretch is a part of the take (see [Split a long take into parts](#split-a-long-take-into-parts)).
 
 ### Optional VRChat inputs
 
@@ -73,8 +74,30 @@ For a VRChat take, enable *Include VRChat jumps* to keep in-game jumps.
 - **Follow VRChat's avatar scaling** is off by default: the avatar keeps its own size through the whole take. Switched on, the body follows VRChat's size; exports then carry the scale as keys on the armature's top node (FBX) or a scale curve on the avatar root (`.anim`).
 - **Avatar scale** forces a fixed size. Zero means the avatar's own size.
 
+### Split a long take into parts
+
+A long session can be split into its dances with the part buttons in the timeline toolbar, between *Remove every trim and cut* and *Origin*. The parts are listed under the take in the library and on the timeline's **Parts** lane. Each part has its own name, notes, trims and settings, and solves and exports like a take. The take and its recording stay as they are: a part is an edit list saved in the take's file. Parts do not overlap.
+
+A take is never split into one part. Without parts, the take is its own part and its trims are the part's start and end. When one part is left after a removal, the take gets that part's start, end and cuts, and the part goes.
+
+- **Start** (**I**) and **End** (**O**) move the start or end of the part being worked on to the playhead: the selected part, else the part under the playhead. In a stretch without a part, Start moves the next part's start and End the previous part's end. In a take without parts and in an open part they are its trims.
+- **Split at pauses** finds the stretches where you stand or sit still and makes each stretch of motion between them a part. It reads the raw SteamVR devices, so moving with the thumbstick does not count. Splitting again replaces the parts. **Take → Parts → Pause detection** sets how long a pause lasts at least (3 s), the speed below which you count as still (12 cm/s, the mean of the headset, controllers at half weight, and trackers) and the shortest part (20 s). On a 33-minute dance session the defaults found 8 parts of 1.5 to 7 minutes. Two songs danced without a pause stay one part.
+- **Split at playhead** splits the part under the playhead, or the take when it has no parts yet.
+- **New part** makes the stretch selected on the timeline (drag across the lanes) a part; parts it reaches into end before it or start after it, and a part it lies inside is split around it. With nothing selected, it makes a part of the stretch without one around the playhead: from the end of the part before it, or the take's start, to the start of the part after it, or the take's end. In a take without parts, put the playhead outside its trims: the take and the new stretch become two parts.
+- **Delete part** deletes the part being worked on, **Remove all parts** all of them; the take keeps its recording and undo brings them back. **Remove part…** in a part's context menu removes one from the library.
+- **Del** still leaves a selected range out of the take or open part, and right-clicking a cut on the timeline brings it back (takes from older versions may have cuts).
+- Drag a part's start or end on the **Parts** lane. Click a part there to select it; clicking elsewhere on the timeline clears the selection.
+- With **Loop** on, playback stays in the part being worked on and starts it again at its end.
+
+A badge over the Take tab and the timeline says what is open: **TAKE**, or **PART 3 OF 9** with a link to the whole take. In the library an accent bar marks the open take or the selected part, and the part under the playhead has an accent name; on the Parts lane the selected part is solid and the one under the playhead outlined. Double-click a take's or part's name in the library (or use Rename in its menu) to rename it. Every part change is an undo step.
+
+Thumbstick movement and VRChat's jumps are off for new takes. A stretch of more than 4 s in which VRChat reports the avatar off the ground is not taken for a jump: it ends where VRChat's vertical speed comes to rest.
+
+Moving between a take and its parts keeps the recording in memory. A take is not solved again when nothing it is solved from changed: going back to a part, undoing a change or setting a value back reuses the earlier solve.
+
 ## Export options
 
+- **Parts.** For a take split into parts, **Options → Parts** writes the open take, the current part (the selected one, else the one under the playhead), or every part to files of its own, named after the part.
 - **FBX.** Export with the avatar’s meshes, textures and face shape keys, or export the armature on its own.
 - **Blender.** Import avatar motion, face shapes, parameters and cameras with the add-on. It also supports retargeting and **Send to Unity**.
 - **Unity.** Use transform `.anim` clips for Generic rigs or the Unity bridge for Humanoid setup, clip generation and Timeline import. Play the animation on your avatar to render with components such as hair and cloth physics.

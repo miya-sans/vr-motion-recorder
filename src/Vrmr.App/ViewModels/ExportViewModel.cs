@@ -73,6 +73,7 @@ namespace VRMR.App.ViewModels
 
         [ObservableProperty] int _frameRateIndex = -1;
 
+        [ObservableProperty] bool _hasParts;
         [ObservableProperty] bool _hasResult;
 
         [ObservableProperty] bool _hasTake;
@@ -92,6 +93,7 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] IReadOnlyList<string> _resultNotes = Array.Empty<string>();
         [ObservableProperty] string _resultText = "";
         string _shownFolder;
+        [ObservableProperty] int _partsIndex;
         [ObservableProperty] bool _splitAtAvatarChanges;
         [ObservableProperty] bool _takeFolders;
 
@@ -106,6 +108,10 @@ namespace VRMR.App.ViewModels
             _export.Changed += Refresh;
             _export.ProgressChanged += OnProgress;
             _session.TakeChanged += OnTakeChanged;
+            _session.EditsChanged += what =>
+            {
+                if (what == "parts" || what == "*") SyncParts();
+            };
             Refresh();
             OnTakeChanged();
         }
@@ -120,6 +126,10 @@ namespace VRMR.App.ViewModels
 
         public IReadOnlyList<string> FrameRates { get; }
         public IReadOnlyList<string> FaceNamings { get; } = new[] { "Unified Expressions", "ARKit" };
+
+        /// <summary>What a take with parts is written as, in the order of <see cref="ExportService.PartsChoice" />.</summary>
+        public IReadOnlyList<string> PartsChoices { get; } =
+            new[] { "The open take", "The current part", "Every part, one file each" };
 
         /// <summary>Asks the view for a folder, starting in the one given; null when the picker was closed.</summary>
         public Func<string, Task<string>> PickFolder { get; set; }
@@ -177,14 +187,22 @@ namespace VRMR.App.ViewModels
                 FaceNamingIndex = _export.FaceNaming == "ARKit" ? 1 : 0;
                 if ((FaceMeshPath ?? "").Trim() != _export.FaceMeshPath) FaceMeshPath = _export.FaceMeshPath;
                 SplitAtAvatarChanges = _export.SplitAtAvatarChanges;
+                PartsIndex = _export.PartsChoice;
                 OptionsSummary = rate + " fps";
             }
             finally { _refreshing = false; }
         }
 
+        void SyncParts()
+        {
+            var take = _session.Take;
+            HasParts = (take?.Whole ?? take)?.Parts.Count >= 2;
+        }
+
         void OnTakeChanged()
         {
             HasTake = _session.Take != null;
+            SyncParts();
             if (!IsExporting) ClearResult(); // a result belongs to the take it was made from
         }
 
@@ -220,6 +238,11 @@ namespace VRMR.App.ViewModels
         partial void OnSplitAtAvatarChangesChanged(bool value)
         {
             if (!_refreshing) _export.SplitAtAvatarChanges = value;
+        }
+
+        partial void OnPartsIndexChanged(int value)
+        {
+            if (!_refreshing && value >= 0) _export.PartsChoice = value;
         }
 
         // ------------------------------------------------------------------------------------------ folder

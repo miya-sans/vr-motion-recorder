@@ -371,21 +371,57 @@ namespace VRMR.App.Tests
         }
 
         [Fact]
-        public void HiddenMeshesAreKeptInTheSettings()
+        public void HiddenMeshesAreKeptPerAvatarInTheSettings()
         {
             var (data, ui, host) = Start();
             using (data)
             using (host)
             {
+                var avatars = host.AvatarService;
+                var first = TestAvatars.Save(host, "First").Profile();
+                var second = TestAvatars.Save(host, "Second").Profile();
                 var before = host.Settings.PreviewHiddenMeshes;
-                host.AvatarService.SetMeshHidden("Jacket", true);
-                host.AvatarService.SetMeshHidden("Jacket", true);
-                host.AvatarService.SetMeshHidden("Hat", true);
-                Assert.Equal(new[] { "Jacket", "Hat" }, host.AvatarService.HiddenMeshes.ToArray());
-                Assert.NotSame(before,
-                    host.Settings.PreviewHiddenMeshes); // a view reading the old list is not disturbed
-                host.AvatarService.SetMeshHidden("Jacket", false);
-                Assert.Equal(new[] { "Hat" }, host.AvatarService.HiddenMeshes.ToArray());
+                Assert.True(avatars.SetMeshesHidden(first, new[] { "Jacket" }, true));
+                Assert.False(avatars.SetMeshesHidden(first, new[] { "Jacket" }, true));
+                Assert.True(avatars.SetMeshesHidden(first, new[] { "Hat" }, true));
+                Assert.Equal(new[] { "Jacket", "Hat" }, avatars.HiddenMeshes(first).ToArray());
+                Assert.Empty(avatars.HiddenMeshes(second));
+                Assert.NotSame(before, host.Settings.PreviewHiddenMeshes); // a view reading the old one is not disturbed
+
+                var state = avatars.HiddenMeshesState();
+                avatars.SetMeshesHidden(first, new[] { "Jacket" }, false);
+                Assert.Equal(new[] { "Hat" }, avatars.HiddenMeshes(first).ToArray());
+                avatars.RestoreHiddenMeshes(state);
+                Assert.Equal(new[] { "Jacket", "Hat" }, avatars.HiddenMeshes(first).ToArray());
+
+                host.Settings.Save();
+                var saved = Settings.Load(host.Options.Paths);
+                Assert.Equal(new[] { "Jacket", "Hat" }, saved.PreviewHiddenMeshes[AvatarService.MeshKey(first)]);
+            }
+        }
+
+        [Fact]
+        public async Task HidingMeshesIsAnUndoStepThatDoesNotSolveAgain()
+        {
+            var (data, ui, host) = Start();
+            using (data)
+            using (host)
+            {
+                var s = host.Session;
+                s.Show(SyntheticTake.Create());
+                Assert.True(await s.WhenSolvedWith(ui));
+                var profile = s.Clip.Profile;
+                Assert.True(host.AvatarService.SetMeshesHidden(profile, new[] { "Jacket" }, true));
+                s.CommitAppState("meshes");
+                Assert.True(s.History.CanUndo);
+                Assert.False(s.Dirty);
+
+                s.Undo();
+                Assert.Empty(host.AvatarService.HiddenMeshes(profile));
+                Assert.Equal(SolveState.Done, s.Solve);
+                Assert.False(s.Dirty);
+                s.Redo();
+                Assert.Equal(new[] { "Jacket" }, host.AvatarService.HiddenMeshes(profile).ToArray());
             }
         }
 

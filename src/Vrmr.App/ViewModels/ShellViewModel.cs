@@ -92,6 +92,9 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _recordText = "Record";
         IDisposable _recordTimer;
         [ObservableProperty] string _recordTip = "";
+
+        /// <summary>The Split button while recording: "Split", then how many parts the take will have.</summary>
+        [ObservableProperty] string _splitText = "Split";
         bool _sceneAvailable = AppFeatures.SceneWorkspace;
         [ObservableProperty] bool _settingsOpen;
         readonly IDisposable _sourceTimer;
@@ -143,7 +146,11 @@ namespace VRMR.App.ViewModels
                 ? host.Ui.Every(TimeSpan.FromSeconds(1), UpdateSources)
                 : host.Ui.Every(TimeSpan.FromMinutes(1), UpdateCalibration);
             if (!host.Options.Benchmark)
-                host.Session.TakeChanged += () => host.UiState.Set("lastTake", host.Session.Take?.FilePath ?? "");
+                host.Session.TakeChanged += () =>
+                {
+                    host.UiState.Set("lastTake", host.Session.Take?.FilePath ?? "");
+                    host.UiState.Set("lastTakePart", host.Session.Take?.PartId ?? "");
+                };
         }
 
         public AppHost Host { get; }
@@ -252,7 +259,8 @@ namespace VRMR.App.ViewModels
                 char[] slashes = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
                 bool inLibrary = string.Equals(dir.TrimEnd(slashes),
                     Path.GetFullPath(Host.Settings.RecordingsDir).TrimEnd(slashes), StringComparison.OrdinalIgnoreCase);
-                if (inLibrary && File.Exists(last)) _ = Host.Session.OpenAsync(last);
+                string part = Host.UiState.GetString("lastTakePart", "");
+                if (inLibrary && File.Exists(last)) _ = Host.Session.OpenAsync(last, false, part.Length > 0 ? part : null);
             }
             catch (Exception ex) { AppLog.Warn("Reopening the last take: " + ex.Message); }
         }
@@ -314,6 +322,12 @@ namespace VRMR.App.ViewModels
             Host.Recording.Toggle();
         }
 
+        [RelayCommand]
+        void SplitRecording()
+        {
+            Host.Recording.Split();
+        }
+
         void UpdateRecord()
         {
             var rec = Host.Recording;
@@ -328,6 +342,8 @@ namespace VRMR.App.ViewModels
                         ? "Start or stop recording. Set a global hotkey under Settings → Recording."
                         : $"Start or stop recording ({hotkey} works while VRChat has the focus).";
             UpdateRecordText();
+            int splits = rec.Splits;
+            SplitText = splits == 0 ? "Split" : $"Split · {splits + 1} parts";
             // the running time only ticks while recording
             if (IsRecording && _recordTimer == null)
                 _recordTimer = Host.Ui.Every(TimeSpan.FromMilliseconds(250), UpdateRecordText);

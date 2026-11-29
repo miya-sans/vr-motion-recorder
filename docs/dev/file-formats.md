@@ -42,7 +42,7 @@ A recording in progress is written chunk by chunk every 200 ms, with samples in 
 
 | Tag    | Payload                                                                                                                                                                                                                                                                          |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `META` | JSON: name, creation time, duration, avatar id and name, world, user, notes, `edits`, `extra` (see below), `faceKeys`.                                                                                                                                                                      |
+| `META` | JSON: name, creation time, duration, avatar id and name, world, user, notes, `edits`, `extra` (see below), `faceKeys`, `parts`.                                                                                                                                                             |
 | `PROF` | JSON: the skeleton of the base model of the avatar worn, with its library id.                                                                                                                                                                                                    |
 | `PDEF` | Avatar parameter definitions: `i32 count`, then per parameter `u16 id`, `u8 type` (0 float, 1 int, 2 bool), `u16 length`, name.                                                                                                                                                  |
 | `PSMP` | Parameter samples: `i32 count`, then per sample `f64 time`, `u16 id`, `f32 value`.                                                                                                                                                                                               |
@@ -110,6 +110,10 @@ Everything you change about a take, and nothing else:
 | `locomotion`, `jumps`                           | Include VRChat's locomotion, and VRChat's jumps.                                                                                                   |
 | `faceOffset`                                    | Seconds added to the face parameters' time.                                                                                                        |
 | `targetAvatar`                                  | The library entry the take is solved onto (empty: the avatar it was recorded with).                                                                |
+
+### `META.parts`
+
+The take's parts, in time order: one object per part with `id`, `name`, `notes` and `edits` (an edit list as above, with the part's range in `trimIn` and `trimOut`). A part shares the take's recorded data; the take's own `edits` do not change when a part is edited.
 
 `vrmr info <take.vrmr>` prints what a take contains.
 

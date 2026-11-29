@@ -63,6 +63,10 @@
         <!-- ============================================================ options -->
         <c:Section Header="Options" StateKey="export.options" Summary="{Binding OptionsSummary}">
           <StackPanel>
+            <c:FieldRow Label="Parts" IsVisible="{Binding HasParts}"
+                        ToolTip.Tip="For a take split into parts: the open take as it is, the current part (the selected one, else the one under the playhead), or every part to files of its own, named after the part">
+              <ComboBox ItemsSource="{Binding PartsChoices}" SelectedIndex="{Binding PartsIndex}" />
+            </c:FieldRow>
             <c:FieldRow Label="Frame rate"
                         ToolTip.Tip="Frames per second of the solved clip and of every file written from it. An app setting: the take is solved again when it changes.">
               <ComboBox ItemsSource="{Binding FrameRates}" SelectedIndex="{Binding FrameRateIndex}" />

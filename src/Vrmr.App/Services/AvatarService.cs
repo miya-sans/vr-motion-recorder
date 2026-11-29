@@ -12,6 +12,9 @@ namespace VRMR.App.Services
     {
         public string Name { get; init; } = "";
         public int Triangles { get; init; }
+
+        /// <summary>What the mesh is: body, hair, clothes, underwear or an accessory (kemono parts among them).</summary>
+        public MeshKind Kind { get; init; }
     }
 
     /// <summary>The meshes of an avatar's preview model, or why there are none to list.</summary>
@@ -124,8 +127,39 @@ namespace VRMR.App.Services
 
         // ------------------------------------------------------------------------------------------ meshes
 
-        /// <summary>The names of the meshes hidden in the 3D view.</summary>
-        public IReadOnlyList<string> HiddenMeshes => _settings.Value.PreviewHiddenMeshes;
+        /// <summary>The key an avatar's hidden meshes are kept under: its library entry, else its model file.</summary>
+        public static string MeshKey(AvatarProfile profile)
+        {
+            if (profile == null) return "";
+            return profile.LibraryId.Length > 0 ? profile.LibraryId :
+                profile.MeshFbx.Length > 0 ? profile.MeshFbx :
+                profile.SourcePath.Length > 0 ? profile.SourcePath : profile.Name;
+        }
+
+        /// <summary>The names of an avatar's meshes hidden in the 3D view.</summary>
+        public IReadOnlyList<string> HiddenMeshes(AvatarProfile profile)
+        {
+            return _settings.Value.PreviewHiddenMeshes.TryGetValue(MeshKey(profile), out var names)
+                ? names
+                : Array.Empty<string>();
+        }
+
+        /// <summary>The hidden meshes of every avatar, as undo keeps them.</summary>
+        public Dictionary<string, object> HiddenMeshesState()
+        {
+            return _settings.Value.PreviewHiddenMeshes.Where(kv => kv.Value.Count > 0)
+                .ToDictionary(kv => kv.Key, kv => (object)kv.Value.Select(n => (object)n).ToList());
+        }
+
+        /// <summary>Puts back the hidden meshes of every avatar (undo, redo).</summary>
+        public void RestoreHiddenMeshes(Dictionary<string, object> state)
+        {
+            var next = new Dictionary<string, List<string>>();
+            foreach (var kv in state ?? new Dictionary<string, object>())
+                if (kv.Value is List<object> names && names.Count > 0)
+                    next[kv.Key] = names.OfType<string>().ToList();
+            _settings.Update(nameof(Settings.PreviewHiddenMeshes), s => s.PreviewHiddenMeshes = next);
+        }
 
         /// <summary>Progress and linked-avatar counts for this project only.</summary>
         public string ProjectScanInfo(string project)
@@ -540,17 +574,23 @@ namespace VRMR.App.Services
             return null;
         }
 
-        /// <summary>Hides or shows one mesh of the avatar in the 3D view.</summary>
-        public void SetMeshHidden(string name, bool hidden)
+        /// <summary>Hides or shows meshes of an avatar in the 3D view. Returns false when nothing changed.</summary>
+        public bool SetMeshesHidden(AvatarProfile profile, IEnumerable<string> names, bool hidden)
         {
-            if (string.IsNullOrEmpty(name) || _settings.Value.PreviewHiddenMeshes.Contains(name) == hidden) return;
+            string key = MeshKey(profile);
+            var before = HiddenMeshes(profile);
+            var list = before.Where(n => !names.Contains(n)).ToList();
+            if (hidden) list.AddRange(names.Where(n => !string.IsNullOrEmpty(n)).Distinct());
+            if (key.Length == 0 || list.Count == before.Count && list.All(before.Contains)) return false;
             _settings.Update(nameof(Settings.PreviewHiddenMeshes), s =>
             {
-                // a new list, so a view drawing on another thread never sees it change under it
-                var list = s.PreviewHiddenMeshes.Where(n => n != name).ToList();
-                if (hidden) list.Add(name);
-                s.PreviewHiddenMeshes = list;
+                // new collections, so a view drawing on another thread never sees them change under it
+                var next = new Dictionary<string, List<string>>(s.PreviewHiddenMeshes);
+                if (list.Count > 0) next[key] = list;
+                else next.Remove(key);
+                s.PreviewHiddenMeshes = next;
             });
+            return true;
         }
 
         /// <summary>
@@ -584,12 +624,20 @@ namespace VRMR.App.Services
                     {
                         File = Path.GetFileName(fbx), Triangles = model.TriangleCount,
                         Parts = model.Parts.Select(p => new AvatarMeshPart
-                                { Name = p.Name, Triangles = p.Tri.Length / 3 })
-                            .ToList()
+                        {
+                            Name = p.Name, Triangles = p.Tri.Length / 3,
+                            Kind = MeshKinds.Of(p.Name, MaterialsOf(model, p))
+                        }).ToList()
                     };
                 },
                 (list, error) => list ?? new AvatarMeshList
                     { Note = "The avatar's meshes could not be read: " + error.Message });
+        }
+
+        static IEnumerable<string> MaterialsOf(SkinnedAvatar model, SkinnedAvatar.Part part)
+        {
+            return (part.Mat ?? Array.Empty<int>()).Distinct().Where(i => i >= 0 && i < model.Textures.Count)
+                .Select(i => model.Textures[i].Name);
         }
 
         // ------------------------------------------------------------------------------------------ FBX with face shapes

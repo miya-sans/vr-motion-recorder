@@ -133,6 +133,7 @@ namespace VRMR.App.ViewModels
     /// </summary>
     public partial class TakeInspectorViewModel : ObservableObject
     {
+        const string PauseKey = "split.pause", StillKey = "split.still", ShortestKey = "split.shortest";
         static readonly string[] BodySourceIds = { "auto", "humr", "ik" };
         static readonly string[] FingerSourceIds = { "auto", "steamvr", "gestures", "none" };
         readonly TakeAvatarService _avatars;
@@ -153,8 +154,10 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _calibrationResult = "";
         [ObservableProperty] string _calibrationSummary = "";
         [ObservableProperty] Tone _calibrationTone;
+        [ObservableProperty] bool _canDeletePart;
         [ObservableProperty] bool _canDeleteSource;
         [ObservableProperty] bool _canMarkLost;
+        [ObservableProperty] bool _canSplitAtPauses;
         [ObservableProperty] string _captureLabel = "Capture now";
         [ObservableProperty] string _detailText = "";
         [ObservableProperty] string _detailsSummary = "";
@@ -164,6 +167,7 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] int _fingerSourceIndex;
         [ObservableProperty] bool _hasLosses;
         [ObservableProperty] bool _hasMarks;
+        [ObservableProperty] bool _hasParts;
         [ObservableProperty] bool _hasPlacement;
 
         // ------------------------------------------------------------------------------------------ take
@@ -174,6 +178,7 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _nudgeSummary = "";
         [ObservableProperty] string _infoLine = "";
         [ObservableProperty] bool _isDirty;
+        [ObservableProperty] bool _isPart;
         [ObservableProperty] bool _jumps;
         [ObservableProperty] string _jumpsLabel = "VRChat jumps";
         [ObservableProperty] bool _locomotion;
@@ -193,6 +198,8 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] bool _noTrackers;
         [ObservableProperty] string _notes = "";
         [ObservableProperty] string _notesSummary = "";
+        [ObservableProperty] string _partsSummary = "";
+        [ObservableProperty] double _pauseSeconds;
         [ObservableProperty] string _placementSummary = "as solved";
         [ObservableProperty] Tone _placementTone;
         [ObservableProperty] string _presetName = "";
@@ -201,7 +208,10 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _rolesSummary = "";
         [ObservableProperty] TrackerLossInfo _selectedLoss;
         [ObservableProperty] string _selectedPreset;
+        [ObservableProperty] string _scopeText = "";
+        [ObservableProperty] string _scopeTip = "";
         [ObservableProperty] string _settingsOwner = "";
+        [ObservableProperty] double _shortestPart;
         [ObservableProperty] double _smoothing;
         [ObservableProperty] bool _smoothingChanged;
         [ObservableProperty] string _solveLine = "";
@@ -212,6 +222,7 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _sourceNote = "";
         [ObservableProperty] string _sourceTip = "";
         [ObservableProperty] bool _sourceWarning;
+        [ObservableProperty] double _stillSpeed;
         List<CalibrationChoice> _sources = new();
         bool _syncing;
         [ObservableProperty] bool _takeHasOwnSettings;
@@ -223,6 +234,7 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _vrcSettingsText = "";
         [ObservableProperty] string _watchText = "";
         IDisposable _watchTimer;
+        [ObservableProperty] string _wholeTakeLink = "";
 
         public TakesWorkspaceViewModel Workspace => _workspace;
 
@@ -235,6 +247,12 @@ namespace VRMR.App.ViewModels
             _trackers = host.Trackers;
             _avatars = host.TakeAvatars;
             Settings = new CalibrationSettingsViewModel(_calibration, () => _session.Clip);
+            Meshes = new AvatarMeshesViewModel(host);
+            host.Parts.CurrentChanged += SyncParts;
+            var split = new MotionPauses.Options();
+            _pauseSeconds = host.UiState.GetNumber(PauseKey, split.MinPause);
+            _stillSpeed = host.UiState.GetNumber(StillKey, split.StillSpeed * 100);
+            _shortestPart = host.UiState.GetNumber(ShortestKey, split.MinPart);
             _session.TakeChanged += SyncAll;
             _session.EditsChanged += what =>
             {
@@ -266,6 +284,9 @@ namespace VRMR.App.ViewModels
         }
 
         public CalibrationSettingsViewModel Settings { get; }
+
+        /// <summary>Body → Meshes: the meshes of the avatar on screen that the 3D view leaves out.</summary>
+        public AvatarMeshesViewModel Meshes { get; }
 
         /// <summary>Asks the view for a model file inside a Unity project.</summary>
         public Func<Task<string>> PickUnityModel { get; set; }
@@ -348,6 +369,100 @@ namespace VRMR.App.ViewModels
         Task Revert()
         {
             return _session.RevertAsync();
+        }
+
+        // ------------------------------------------------------------------------------------------ parts
+
+        partial void OnPauseSecondsChanged(double value)
+        {
+            _host.UiState.Set(PauseKey, value);
+        }
+
+        partial void OnStillSpeedChanged(double value)
+        {
+            _host.UiState.Set(StillKey, value);
+        }
+
+        partial void OnShortestPartChanged(double value)
+        {
+            _host.UiState.Set(ShortestKey, value);
+        }
+
+        [RelayCommand]
+        Task SplitAtPauses()
+        {
+            return _host.Parts.SplitAtPausesAsync(new MotionPauses.Options
+            {
+                MinPause = Math.Max(0.5, PauseSeconds), StillSpeed = Math.Max(0.01, StillSpeed / 100),
+                MinPart = Math.Max(1, ShortestPart)
+            });
+        }
+
+        [RelayCommand]
+        void SplitAtPlayhead()
+        {
+            _host.Parts.SplitAt(_host.Clock.Playhead);
+        }
+
+        [RelayCommand]
+        async Task NewPart()
+        {
+            var timeline = _workspace.Timeline;
+            if (!timeline.HasSelection || _host.Parts.Selected != null)
+            {
+                _host.Parts.NewPart(_host.Clock.Playhead);
+                return;
+            }
+
+            string id = await _host.Parts.NewPartFromAsync(timeline.SelectionStart, timeline.SelectionEnd);
+            if (id != null) timeline.SelectPart(id);
+        }
+
+        [RelayCommand]
+        Task DeletePart()
+        {
+            return _host.Parts.RemoveCurrentAsync();
+        }
+
+        [RelayCommand]
+        void RemoveParts()
+        {
+            _host.Parts.RemoveAll();
+        }
+
+        [RelayCommand]
+        Task OpenWholeTake()
+        {
+            var r = _session.Take;
+            return r?.FilePath != null && r.Whole != null ? _session.OpenAsync(r.FilePath) : Task.CompletedTask;
+        }
+
+        /// <summary>What is open, a take or a part of one, for the badges over the inspector and the timeline.</summary>
+        void SyncParts()
+        {
+            var r = _session.Take;
+            var whole = r?.Whole ?? r;
+            IsPart = r?.Whole != null;
+            CanSplitAtPauses = r != null && !IsPart;
+            int count = whole?.Parts.Count ?? 0;
+            HasParts = !IsPart && count > 0;
+            CanDeletePart = r != null && _host.Parts.Current != null;
+            int index = IsPart ? whole.Parts.FindIndex(p => p.Id == r.PartId) : -1;
+            PartsSummary = r == null || count == 0 ? "" :
+                index >= 0 ? $"part {index + 1} of {count}" :
+                count == 1 ? "1 part" : count + " parts";
+            ScopeText = r == null ? "" : IsPart ? $"PART {index + 1} OF {count}" : "TAKE";
+            WholeTakeLink = IsPart ? "of " + whole.Name : "";
+            if (r == null)
+            {
+                ScopeTip = "";
+                return;
+            }
+
+            var self = new TakePart { Edits = r.Edits };
+            string range = $"{TimeText.Format(self.Start, false)} – {TimeText.Format(self.End(r.Duration), false)}";
+            ScopeTip = IsPart ? $"A part of {whole.Name}: {range} of the recording" :
+                count >= 2 ? $"The whole take, split into {count} parts listed under it" : "The whole take";
         }
 
         partial void OnAvatarIndexChanged(int value)
@@ -692,6 +807,7 @@ namespace VRMR.App.ViewModels
             SyncAvatar();
             SyncTrackers();
             SyncCalibration();
+            SyncParts();
         }
 
         void SyncBody()
@@ -939,6 +1055,7 @@ namespace VRMR.App.ViewModels
         /// <summary>Starts or stops refreshing Live calibration information with the inspector.</summary>
         public void SetVisible(bool visible)
         {
+            Meshes.SetVisible(visible);
             if (visible && _watchTimer == null && _host.CaptureOn)
             {
                 WatchText = _calibration.WatchText();

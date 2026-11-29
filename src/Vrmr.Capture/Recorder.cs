@@ -77,6 +77,19 @@ namespace VRMR
         public bool IsRecording => Current != null;
         public double RecordingTime => IsRecording ? Clock.Now - _recStart : 0;
 
+        readonly List<double> _splits = new();
+
+        /// <summary>Where the take being recorded is split (take seconds); its parts are made when it stops.</summary>
+        public IReadOnlyList<double> Splits => _splits;
+
+        /// <summary>Splits the take being recorded here: the recording goes on, and each stretch becomes a part of it.</summary>
+        public bool SplitRecording()
+        {
+            if (!IsRecording) return false;
+            _splits.Add(RecordingTime);
+            return true;
+        }
+
         /// <summary>Which route VRChat's OSC output is arriving on.</summary>
         public string OscRoute
         {
@@ -628,6 +641,7 @@ namespace VRMR
         public Recording StartRecording(AvatarProfile profile)
         {
             if (IsRecording) return Current;
+            _splits.Clear();
             Directory.CreateDirectory(_settings.RecordingsDir);
             var now = DateTime.Now;
             var rec = new Recording
@@ -778,6 +792,9 @@ namespace VRMR
                 }
                 catch (Exception ex) { AppLog.Warn("Linking calibration: " + ex.Message); }
             }
+
+            // the splits made while recording: each stretch a part, with the take's edits (its calibration among them)
+            if (_splits.Count > 0) rec.Parts = TakePart.SplitAt(rec.Edits, _splits, rec.Duration, rec.Name);
 
             // rewrite compactly (sorted, with corrected HUMR times, face parameters thinned)
             int faceRemoved = FaceKeys.Reduce(rec);

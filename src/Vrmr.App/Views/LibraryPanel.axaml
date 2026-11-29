@@ -4,6 +4,51 @@
              xmlns:vm="using:VRMR.App.ViewModels"
              x:Class="VRMR.App.Views.LibraryPanel"
              x:DataType="vm:LibraryViewModel">
+  <UserControl.Styles>
+    <!-- the bar on the left marks the open take, or the selected part -->
+    <Style Selector="Border.row">
+      <Setter Property="Margin" Value="4,6,8,6" />
+      <Setter Property="Padding" Value="6,0,0,0" />
+      <Setter Property="BorderThickness" Value="3,0,0,0" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.row.open">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <!-- a part sits under its take, indented -->
+    <Style Selector="Border.row.part">
+      <Setter Property="Margin" Value="18,4,8,4" />
+    </Style>
+    <Style Selector="TextBox.rename">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="4,1" />
+    </Style>
+    <Style Selector="Border.row TextBlock.name">
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Border.row.part TextBlock.name">
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <!-- the part under the playhead of its open take -->
+    <Style Selector="Border.row.part.playhead TextBlock.name">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <!-- the selected part: open, or picked on the timeline's Parts lane -->
+    <Style Selector="Border.row.part.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.row.part.selected TextBlock.name">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="c|IconButton.fold">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="FontSize" Value="{DynamicResource FontCaption}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*" Margin="{DynamicResource PadPanel}">
     <Grid ColumnDefinitions="*,Auto" Margin="{DynamicResource GapRowSmall}" MinHeight="{DynamicResource ControlHeight}">
       <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center" ToolTip.Tip="{Binding CountText}">
@@ -41,45 +86,70 @@
              SelectedItem="{Binding Selected}" SelectionMode="Single">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:TakeItemViewModel">
-          <StackPanel Margin="10,6,8,6" ToolTip.Tip="{Binding Tip}" Background="Transparent">
-            <StackPanel.ContextMenu>
+          <Border Classes="row" Classes.part="{Binding IsPart}" Classes.open="{Binding IsOpen}"
+                  Classes.selected="{Binding IsSelectedPart}"
+                  Classes.playhead="{Binding IsPlayheadPart}" ToolTip.Tip="{Binding Tip}" Background="Transparent">
+            <Border.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Show in folder"
                           Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RevealCommand}"
                           CommandParameter="{Binding}" />
-                <MenuItem Header="Delete…"
+                <MenuItem Header="Delete…" IsVisible="{Binding !IsPart}"
+                          Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).DeleteCommand}"
+                          CommandParameter="{Binding}" />
+                <MenuItem Header="Rename"
+                          Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RenameCommand}"
+                          CommandParameter="{Binding}" />
+                <MenuItem Header="Remove part…" IsVisible="{Binding IsPart}"
                           Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).DeleteCommand}"
                           CommandParameter="{Binding}" />
               </ContextMenu>
-            </StackPanel.ContextMenu>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="1" Text="{Binding Length}" Classes="secondary tabular"
-                         Margin="{DynamicResource GapLeft}" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-              <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis"
-                         Classes.warning="{Binding Unreadable}" VerticalAlignment="Center" />
-              <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Border Classes="badge" Background="{DynamicResource NeutralSoftBrush}" IsVisible="{Binding NoDevices}"
-                        ToolTip.Tip="No SteamVR devices in this take: there is nothing for the IK solve">
-                  <TextBlock Text="NO VR" Foreground="{DynamicResource TextSecondaryBrush}" />
-                </Border>
-                <Border Classes="badge" Background="{DynamicResource SuccessSoftBrush}" IsVisible="{Binding HasVrcIk}"
-                        ToolTip.Tip="VRChat's own IK was captured (a HUMR world): a reference body">
-                  <TextBlock Text="VRC IK" Foreground="{DynamicResource SuccessBrush}" />
-                </Border>
-                <Border Classes="badge" Background="{DynamicResource AccentSoftBrush}" IsVisible="{Binding HasFingers}"
-                        ToolTip.Tip="Finger tracking">
-                  <TextBlock Text="HANDS" Foreground="{DynamicResource AccentBrush}" />
-                </Border>
-                <Border Classes="badge" Background="{DynamicResource WarningSoftBrush}" IsVisible="{Binding HasFace}"
-                        ToolTip.Tip="Face tracking">
-                  <TextBlock Text="FACE" Foreground="{DynamicResource WarningBrush}" />
-                </Border>
-              </StackPanel>
-            </Grid>
-          </StackPanel>
+            </Border.ContextMenu>
+            <StackPanel>
+              <Grid ColumnDefinitions="*,Auto">
+                <Panel>
+                  <TextBlock Classes="name" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                             IsVisible="{Binding !IsRenaming}" DoubleTapped="OnNameDoubleTapped"
+                             ToolTip.Tip="Double-click to rename" />
+                  <TextBox Classes="rename" Text="{Binding EditName}" IsVisible="{Binding IsRenaming}"
+                           KeyDown="OnRenameKeyDown" LostFocus="OnRenameLostFocus"
+                           PropertyChanged="OnRenamePropertyChanged" />
+                </Panel>
+                <TextBlock Grid.Column="1" Text="{Binding Length}" Classes="secondary tabular"
+                           Margin="{DynamicResource GapLeft}" />
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis"
+                           Classes.warning="{Binding Unreadable}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <c:IconButton Classes="fold" Icon="{DynamicResource Icon.ChevronDown}" Content="{Binding PartsLabel}"
+                                IsVisible="{Binding PartsShown}" ToolTip.Tip="Hide the parts"
+                                Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).TogglePartsCommand}"
+                                CommandParameter="{Binding}" />
+                  <c:IconButton Classes="fold" Icon="{DynamicResource Icon.ChevronRight}" Content="{Binding PartsLabel}"
+                                IsVisible="{Binding PartsFolded}" ToolTip.Tip="Show the parts"
+                                Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).TogglePartsCommand}"
+                                CommandParameter="{Binding}" />
+                  <Border Classes="badge" Background="{DynamicResource NeutralSoftBrush}" IsVisible="{Binding NoDevices}"
+                          ToolTip.Tip="No SteamVR devices in this take: there is nothing for the IK solve">
+                    <TextBlock Text="NO VR" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </Border>
+                  <Border Classes="badge" Background="{DynamicResource SuccessSoftBrush}" IsVisible="{Binding HasVrcIk}"
+                          ToolTip.Tip="VRChat's own IK was captured (a HUMR world): a reference body">
+                    <TextBlock Text="VRC IK" Foreground="{DynamicResource SuccessBrush}" />
+                  </Border>
+                  <Border Classes="badge" Background="{DynamicResource AccentSoftBrush}" IsVisible="{Binding HasFingers}"
+                          ToolTip.Tip="Finger tracking">
+                    <TextBlock Text="HANDS" Foreground="{DynamicResource AccentBrush}" />
+                  </Border>
+                  <Border Classes="badge" Background="{DynamicResource WarningSoftBrush}" IsVisible="{Binding HasFace}"
+                          ToolTip.Tip="Face tracking">
+                    <TextBlock Text="FACE" Foreground="{DynamicResource WarningBrush}" />
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>

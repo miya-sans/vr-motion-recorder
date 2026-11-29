@@ -235,6 +235,7 @@ namespace VRMR.App.Tests
                 s.Show(SyntheticTake.Create(10));
                 WaitSolved(ui, s);
                 var clean = s.Clip;
+                s.ForgetSolves(); // solve anew instead of going back to the kept solve
                 s.RequestSolve(true);
                 s.RequestSolve(true); // cancels the one just started
                 WaitSolved(ui, s);
@@ -384,6 +385,42 @@ namespace VRMR.App.Tests
                     i => i.Name == "Alpha" && i.HasDevices && i.HasFace && !i.Unreadable);
                 Assert.Single(TakeLibrary.Filter(host.Library.Items, "beta"));
                 Assert.Equal(2, TakeLibrary.Scan(data.TakesDir).Count);
+            }
+        }
+
+        [Fact]
+        public void GoingBackToASolvedStateUsesThatSolve()
+        {
+            var (data, ui, host) = Start();
+            using (data)
+            using (host)
+            {
+                var s = host.Session;
+                var take = SyntheticTake.Create();
+                s.Show(take);
+                WaitSolved(ui, s);
+                var first = s.Clip;
+
+                s.Edit("faceOffset", e => e.FaceOffset = 0.1);
+                WaitSolved(ui, s);
+                var second = s.Clip;
+                Assert.NotSame(first, second);
+
+                s.Undo();
+                Assert.Equal(SolveState.Done, s.Solve); // at once: nothing to wait for
+                Assert.Same(first, s.Clip);
+                s.Redo();
+                Assert.Equal(SolveState.Done, s.Solve);
+                Assert.Same(second, s.Clip);
+
+                s.Show(take); // the same take shown again
+                Assert.Equal(SolveState.Done, s.Solve);
+                Assert.NotNull(s.Clip);
+
+                s.ForgetSolves();
+                s.Show(take);
+                Assert.NotEqual(SolveState.Done, s.Solve);
+                WaitSolved(ui, s);
             }
         }
     }

@@ -32,6 +32,9 @@ namespace VRMR.App.Services
 
         /// <summary>The file could not be read as a take.</summary>
         public bool Unreadable { get; init; }
+
+        /// <summary>The take's parts, in time order.</summary>
+        public IReadOnlyList<RecordingIO.PartSummary> Parts { get; init; } = Array.Empty<RecordingIO.PartSummary>();
     }
 
     /// <summary>
@@ -163,7 +166,8 @@ namespace VRMR.App.Services
                     Path = f.FullName, Name = string.IsNullOrEmpty(m.Name) ? fallback : m.Name,
                     Avatar = m.AvatarName ?? "", World = m.World ?? "",
                     Duration = m.Duration, Modified = f.LastWriteTime, Length = f.Length,
-                    HasVrcIk = m.HasHumr, HasDevices = m.HasDevices, HasFace = m.HasFace, HasFingers = m.HasFingers
+                    HasVrcIk = m.HasHumr, HasDevices = m.HasDevices, HasFace = m.HasFace, HasFingers = m.HasFingers,
+                    Parts = m.Parts
                 };
             }
             catch
@@ -175,16 +179,40 @@ namespace VRMR.App.Services
             }
         }
 
-        /// <summary>The takes whose name, avatar or world contain every word of the query.</summary>
+        /// <summary>The takes whose name, avatar or world contain every word of the query, or one of whose parts' names do.</summary>
         public static IEnumerable<TakeInfo> Filter(IEnumerable<TakeInfo> items, string query)
         {
-            string[] words = (query ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string[] words = Words(query);
             if (words.Length == 0) return items;
-            return items.Where(i => words.All(w =>
+            return items.Where(i => Matches(i, words) || i.Parts.Any(p => PartMatches(p, words)));
+        }
+
+        /// <summary>The parts of a listed take that the query shows: all of them when the take itself matches.</summary>
+        public static IEnumerable<RecordingIO.PartSummary> FilterParts(TakeInfo take,
+            IEnumerable<RecordingIO.PartSummary> parts, string query)
+        {
+            string[] words = Words(query);
+            if (words.Length == 0 || Matches(take, words)) return parts;
+            return parts.Where(p => PartMatches(p, words));
+        }
+
+        static string[] Words(string query)
+        {
+            return (query ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        static bool Matches(TakeInfo i, string[] words)
+        {
+            return words.All(w =>
                 i.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ||
                 i.Avatar.Contains(w, StringComparison.OrdinalIgnoreCase) ||
                 i.World.Contains(w, StringComparison.OrdinalIgnoreCase) ||
-                Path.GetFileName(i.Path).Contains(w, StringComparison.OrdinalIgnoreCase)));
+                Path.GetFileName(i.Path).Contains(w, StringComparison.OrdinalIgnoreCase));
+        }
+
+        static bool PartMatches(RecordingIO.PartSummary p, string[] words)
+        {
+            return words.All(w => p.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>Moves a take to the Recycle Bin.</summary>

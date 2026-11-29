@@ -168,24 +168,32 @@ namespace VRMR.App.ViewModels
     public sealed class TimelineViewModel
     {
         readonly PlaybackClock _clock;
+        readonly TakeParts _parts;
         readonly TakeSession _session;
         readonly IUiDispatcher _ui;
         int _dataRun;
+        bool _dragMoved, _dragStart, _pickingPart;
+        string _dragPart;
         IDisposable _gesture;
 
-        public TimelineViewModel(TakeSession session, PlaybackClock clock, IUiDispatcher ui)
+        public TimelineViewModel(TakeSession session, PlaybackClock clock, IUiDispatcher ui, TakeParts parts = null)
         {
             _session = session;
             _clock = clock;
             _ui = ui;
+            _parts = parts;
             _session.TakeChanged += OnTakeChanged;
             _session.ClipChanged += RebuildData;
             _session.EditsChanged += what =>
             {
                 if (what == "trackerGaps" || what == "*" || what == "calibration" || what == "vrcChanges")
                     RebuildData();
+                SyncParts();
+                FollowSelectedPart();
                 Changed?.Invoke();
             };
+            if (parts != null) parts.CurrentChanged += () => Changed?.Invoke();
+            SyncParts();
             _clock.PlayheadChanged += () => Changed?.Invoke();
         }
 
@@ -242,7 +250,9 @@ namespace VRMR.App.ViewModels
             Data = null;
             _clock.Playing = false;
             _clock.Playhead = Take?.Edits.TrimIn ?? 0;
-            FitAll();
+            SyncParts();
+            if (Take?.Whole != null) FitTrimmed();
+            else FitAll();
             RebuildData();
             SelectionChanged?.Invoke();
         }
@@ -287,6 +297,68 @@ namespace VRMR.App.ViewModels
             Changed?.Invoke();
         }
 
+        /// <summary>Shows the kept range with a little of the take around it (a part opens like this).</summary>
+        public void FitTrimmed()
+        {
+            double a = TrimIn, b = TrimOut, pad = Math.Max(2, (b - a) * 0.04);
+            ViewStart = Math.Max(0, a - pad);
+            ViewEnd = Math.Min(Duration, b + pad);
+            if (ViewEnd - ViewStart < 0.2) FitAll();
+            else Changed?.Invoke();
+        }
+
+        /// <summary>
+        ///     The parts of the take's file, each as (id, name, start, end) in source seconds; the open part with its
+        ///     trims as they are now. Kept between edits, so drawing makes no list.
+        /// </summary>
+        public IReadOnlyList<(string Id, string Name, double Start, double End)> Parts { get; private set; } =
+            Array.Empty<(string, string, double, double)>();
+
+        void SyncParts()
+        {
+            var take = Take;
+            Parts = take == null || take.Parts.Count == 0
+                ? Array.Empty<(string, string, double, double)>()
+                : take.Parts.Select(p => p.Id == take.PartId
+                    ? (p.Id, take.Name, TrimIn, TrimOut)
+                    : (p.Id, p.Name, p.Start, p.End(take.Duration))).ToList();
+        }
+
+        /// <summary>The selected part: the open part, else the one picked on the Parts lane (null: none).</summary>
+        public string SelectedPart => _parts?.Selected ?? Take?.PartId;
+
+        /// <summary>The part under the playhead (null: none).</summary>
+        public string PlayheadPart => TakeParts.PartAt(Take, Playhead);
+
+        /// <summary>Selects a part: the timeline's selection becomes its range, and Start, End, Loop and Export act on it.</summary>
+        public void SelectPart(string id)
+        {
+            foreach (var p in Parts)
+                if (p.Id == id)
+                {
+                    _pickingPart = true;
+                    try { SetSelection(p.Start, p.End); }
+                    finally { _pickingPart = false; }
+
+                    _parts?.Select(id);
+                    return;
+                }
+        }
+
+        /// <summary>The selection follows the selected part when its start or end moved.</summary>
+        void FollowSelectedPart()
+        {
+            string id = _parts?.Selected;
+            if (id == null || Take?.Whole != null) return;
+            foreach (var p in Parts)
+                if (p.Id == id && (Math.Abs(p.Start - SelectionStart) > 1e-6 || Math.Abs(p.End - SelectionEnd) > 1e-6))
+                {
+                    SelectionStart = p.Start;
+                    SelectionEnd = p.End;
+                    SelectionChanged?.Invoke();
+                }
+        }
+
         /// <summary>Zooms about a time; factor below 1 zooms in.</summary>
         public void Zoom(double about, double factor)
         {
@@ -321,6 +393,7 @@ namespace VRMR.App.ViewModels
                 SelectionEnd = Clamp(Math.Max(a, b));
             }
 
+            if (!_pickingPart && Take?.Whole == null) _parts?.Select(null);
             Changed?.Invoke();
             SelectionChanged?.Invoke();
         }
@@ -330,9 +403,16 @@ namespace VRMR.App.ViewModels
             SetSelection(-1, -1);
         }
 
-        /// <summary>The shaded span under a time: a tracker loss (on its lane), else a stretch where VRChat was not tracking.</summary>
-        public double[] SpanAt(double t, bool onLossLane)
+        /// <summary>
+        ///     The shaded span under a time: a tracker loss or a part (on their lanes), else a stretch where VRChat was not
+        ///     tracking.
+        /// </summary>
+        public double[] SpanAt(double t, bool onLossLane, bool onPartsLane = false)
         {
+            if (onPartsLane)
+                foreach (var p in Parts)
+                    if (t >= p.Start && t <= p.End)
+                        return new[] { p.Start, p.End };
             var d = Data;
             if (d == null) return null;
             if (onLossLane)
@@ -379,20 +459,67 @@ namespace VRMR.App.ViewModels
             _session.RequestSolve();
         }
 
+        // ---------------------------------------------------------------------------------------- part edge drags
+
+        /// <summary>A part's start (or end) was grabbed on the Parts lane: the drag is one undo step.</summary>
+        public void BeginPartDrag(string id, bool start)
+        {
+            _gesture?.Dispose();
+            _gesture = _session.Gesture();
+            _dragPart = id;
+            _dragStart = start;
+            _dragMoved = false;
+        }
+
+        public void DragPartEdge(double t)
+        {
+            if (_dragPart == null || _parts == null) return;
+            t = Clamp(t);
+            _dragMoved |= _parts.MoveEdge(_dragPart, _dragStart, t, "partEdge");
+            Preview(t);
+        }
+
+        /// <summary>The drag ended: the open part solves again, the library lists the new ranges.</summary>
+        public void EndPartDrag()
+        {
+            string id = _dragPart;
+            _dragPart = null;
+            _gesture?.Dispose();
+            _gesture = null;
+            if (id == null || !_dragMoved || Take == null) return;
+            if (id == Take.PartId) _session.RequestSolve();
+            else _session.SetParts(Take.Parts);
+        }
+
         // ---------------------------------------------------------------------------------------- edit commands
 
-        /// <summary>Trim the start at the playhead.</summary>
+        /// <summary>
+        ///     Start the part being worked on at the playhead: the selected part, else the one under the playhead, else the
+        ///     next one; without parts, the take (its trim).
+        /// </summary>
         public void SetIn()
         {
             if (Take == null) return;
+            if (_parts != null)
+            {
+                _parts.SetEdge(Playhead, true);
+                return;
+            }
+
             double t = Playhead, tout = TrimOut;
             _session.Edit("trimIn", e => e.TrimIn = Math.Max(0, Math.Min(t, tout - 0.05)));
         }
 
-        /// <summary>Trim the end at the playhead.</summary>
+        /// <summary>End the part being worked on at the playhead (else the one before it); without parts, the take.</summary>
         public void SetOut()
         {
             if (Take == null) return;
+            if (_parts != null)
+            {
+                _parts.SetEdge(Playhead, false);
+                return;
+            }
+
             double t = Playhead, tin = TrimIn;
             _session.Edit("trimOut", e => e.TrimOut = Math.Max(t, tin + 0.05));
         }

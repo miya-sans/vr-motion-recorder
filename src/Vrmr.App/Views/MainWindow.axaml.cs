@@ -57,6 +57,7 @@ namespace VRMR.App.Views
                     or nameof(ShellViewModel.TimelineOpen)) ApplyPanelSizes();
             };
             shell.Library.ConfirmDelete = ConfirmDeleteAsync;
+            shell.Library.ConfirmRemovePart = ConfirmRemovePartAsync;
             shell.Library.PickFile = PickTakeAsync;
             LibrarySplitter.DragCompleted += (o, e) =>
             {
@@ -71,7 +72,7 @@ namespace VRMR.App.Views
                 if (_shell.TimelineOpen) _shell.TimelineHeight = CentreGrid.RowDefinitions[2].ActualHeight;
             };
             View.Meshes = shell.Host.Meshes;
-            View.HiddenMeshes = () => shell.Host.AvatarService.HiddenMeshes;
+            View.HiddenMeshes = shell.Host.AvatarService.HiddenMeshes;
             shell.Host.SettingsStore.Changed += what =>
             {
                 if (what == nameof(VRMR.Settings.PreviewHiddenMeshes)) View.SceneChanged();
@@ -190,6 +191,13 @@ namespace VRMR.App.Views
             string note = "The take can be restored from the Recycle Bin." +
                           (_shell.SceneAvailable ? " Scenes that use it lose it until then." : "");
             var dialog = new ConfirmDialog($"Move \"{name}\" to the Recycle Bin?", note, "Delete");
+            return await dialog.ShowDialog<bool>(this);
+        }
+
+        async Task<bool> ConfirmRemovePartAsync(string name)
+        {
+            var dialog = new ConfirmDialog($"Remove the part \"{name}\"?",
+                "The take keeps its recording and its other parts. Splitting it again makes the part anew.", "Remove");
             return await dialog.ShowDialog<bool>(this);
         }
 

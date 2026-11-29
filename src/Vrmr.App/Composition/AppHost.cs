@@ -55,6 +55,7 @@ namespace VRMR.App.Composition
             Live = new LiveService(Recorder, Avatars, CaptureOn);
             Rooms = new RoomService(paths.RoomFile);
             Session = new TakeSession(SettingsStore, Avatars, ui, Status);
+            Avatars.Updated += () => ui.Post(Session.ForgetSolves); // a take may now be solved onto another skeleton
             Clock = new PlaybackClock();
             Session.PreviewSourceTime = () => Clock.Playhead;
             Clock.PlayheadChanged += QueuePlayheadPreview;
@@ -71,9 +72,13 @@ namespace VRMR.App.Composition
                 CaptureOn ? hotkey : null);
             Calibration = new CalibrationService(Session, SettingsStore, Live, Status, Clock, ui);
             Trackers = new TrackerService(Session);
+            Parts = new TakeParts(Session, Library, Status, Clock);
             TakeAvatars = new TakeAvatarService(Session, Avatars, Live, Status);
-            Export = new ExportService(SettingsStore, UiState, Session, Avatars, Status, ui);
+            Export = new ExportService(SettingsStore, UiState, Session, Avatars, Status, ui, parts: Parts);
             AvatarService = new AvatarService(Avatars, SettingsStore, Live, Status, ui, Meshes);
+            // hiding a mesh is an undo step of the open take
+            Session.AppState = AvatarService.HiddenMeshesState;
+            Session.RestoreAppState = AvatarService.RestoreHiddenMeshes;
             Environment = new EnvironmentService(paths, SettingsStore, ui);
             if (!CaptureOn) hotkey?.Dispose();
         }
@@ -110,6 +115,7 @@ namespace VRMR.App.Composition
         public FaceReplayService FaceReplay { get; }
         public CalibrationService Calibration { get; }
         public TrackerService Trackers { get; }
+        public TakeParts Parts { get; }
         public TakeAvatarService TakeAvatars { get; }
         public ExportService Export { get; }
         public AvatarService AvatarService { get; }

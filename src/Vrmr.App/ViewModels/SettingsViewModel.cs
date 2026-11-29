@@ -27,7 +27,7 @@ namespace VRMR.App.ViewModels
             "Where your takes, avatars and exports are kept, and the programs you export to.",
             "The base models your takes are solved onto. The avatar you wear in VRChat is matched to one by a linked avatar id, by its name, or by its eye height.",
             "Used by every take that has no calibration settings of its own.",
-            "How the window looks, and what the 3D view shows of the avatar.",
+            "How the window looks.",
             "Records what VRChat and SteamVR send, and solves it onto your avatar."
         };
 
@@ -113,7 +113,6 @@ namespace VRMR.App.ViewModels
         {
             Sources.SetActive(_active && Category == SettingsCategory.Sources);
             Avatars.SetActive(_active && Category == SettingsCategory.Avatars);
-            View.SetActive(_active && Category == SettingsCategory.View);
         }
 
         [RelayCommand]

@@ -215,6 +215,9 @@ namespace VRMR
                 }
 
                 if (s.Duration <= 0) s.Duration = maxT;
+                if (meta != null)
+                    foreach (var p in TakePart.ListFromJson(meta.GetList("parts")))
+                        s.Parts.Add(PartSummary.Of(p, s.Duration));
             }
 
             return s;
@@ -419,6 +422,23 @@ namespace VRMR
             public double Duration;
             public bool HasHumr, HasDevices, HasFace, HasFingers;
             public string Name = "", AvatarName = "", World = "", Created = "";
+            public readonly List<PartSummary> Parts = new();
+        }
+
+        /// <summary>One part of a take, as the library lists it: its range in source seconds and its edited length.</summary>
+        public sealed class PartSummary
+        {
+            public double Start, End, Duration;
+            public string Id = "", Name = "";
+
+            public static PartSummary Of(TakePart p, double duration)
+            {
+                return new PartSummary
+                {
+                    Id = p.Id, Name = p.Name, Start = p.Start, End = p.End(duration),
+                    Duration = p.Edits.EditedDuration(duration)
+                };
+            }
         }
     }
 

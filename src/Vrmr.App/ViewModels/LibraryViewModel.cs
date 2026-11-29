@@ -10,39 +10,70 @@ using VRMR.App.Services;
 
 namespace VRMR.App.ViewModels
 {
-    /// <summary>One row of the takes list.</summary>
+    /// <summary>One row of the takes list: a take, or one of its parts under it.</summary>
     public partial class TakeItemViewModel : ObservableObject
     {
         [ObservableProperty] bool _isOpen;
 
+        /// <summary>The name is being edited in the row.</summary>
+        [ObservableProperty] bool _isRenaming;
+
+        /// <summary>The name typed while renaming.</summary>
+        [ObservableProperty] string _editName = "";
+
+        /// <summary>A part row: the part under the playhead of its open take.</summary>
+        [ObservableProperty] bool _isPlayheadPart;
+
+        /// <summary>A part row: the selected part (open, or picked on the timeline's Parts lane).</summary>
+        [ObservableProperty] bool _isSelectedPart;
+
         /// <summary>The name shown (the open take shows its unsaved name with a dot).</summary>
         [ObservableProperty] string _name;
 
-        public TakeItemViewModel(TakeInfo info)
+        [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasParts), nameof(PartsLabel), nameof(PartsFolded))]
+        int _partCount;
+
+        /// <summary>A take with parts: they are listed under it while this is on.</summary>
+        [ObservableProperty] [NotifyPropertyChangedFor(nameof(PartsFolded))]
+        bool _partsShown;
+
+        public TakeItemViewModel(TakeInfo info, RecordingIO.PartSummary part = null)
         {
             Info = info;
-            _name = info.Name;
+            Part = part;
+            _name = part?.Name ?? info.Name;
         }
 
         public TakeInfo Info { get; private set; }
-        public string Path => Info.Path;
 
-        public string Length => TimeText.Format(Info.Duration, false);
+        /// <summary>The part this row lists, or null for a take.</summary>
+        public RecordingIO.PartSummary Part { get; private set; }
+
+        public string Path => Info.Path;
+        public string PartId => Part?.Id;
+        public bool IsPart => Part != null;
+        public bool HasParts => PartCount > 0;
+        public bool PartsFolded => HasParts && !PartsShown;
+        public string PartsLabel => PartCount == 1 ? "1 part" : PartCount + " parts";
+
+        public string Length => TimeText.Format(Part?.Duration ?? Info.Duration, false);
         public string Date => Info.Modified.ToString("yyyy-MM-dd HH:mm");
 
-        /// <summary>Second line: avatar · world.</summary>
-        public string Subtitle => Info.Unreadable
-            ? "Cannot be read as a take"
-            : Info.Avatar + (string.IsNullOrEmpty(Info.World)
-                ? ""
-                : (Info.Avatar.Length > 0 ? "  ·  " : "") + Info.World);
+        /// <summary>Second line: avatar · world; for a part, where it is in the take.</summary>
+        public string Subtitle => IsPart
+            ? $"{TimeText.Format(Part.Start, false)} – {TimeText.Format(Part.End, false)}"
+            : Info.Unreadable
+                ? "Cannot be read as a take"
+                : Info.Avatar + (string.IsNullOrEmpty(Info.World)
+                    ? ""
+                    : (Info.Avatar.Length > 0 ? "  ·  " : "") + Info.World);
 
-        public bool HasFace => Info.HasFace;
-        public bool HasFingers => Info.HasFingers;
-        public bool HasVrcIk => Info.HasVrcIk;
+        public bool HasFace => !IsPart && Info.HasFace;
+        public bool HasFingers => !IsPart && Info.HasFingers;
+        public bool HasVrcIk => !IsPart && Info.HasVrcIk;
 
         /// <summary>No SteamVR devices: there is nothing for the IK solve.</summary>
-        public bool NoDevices => !Info.HasDevices && !Info.Unreadable;
+        public bool NoDevices => !IsPart && !Info.HasDevices && !Info.Unreadable;
 
         public bool Unreadable => Info.Unreadable;
 
@@ -51,6 +82,7 @@ namespace VRMR.App.ViewModels
         {
             get
             {
+                if (IsPart) return $"{Part.Name}\n{Subtitle} of {Info.Name} · {Length}";
                 var data = new List<string>();
                 if (Info.HasDevices) data.Add("SteamVR devices");
                 if (Info.HasVrcIk) data.Add("VRChat's own IK");
@@ -68,16 +100,26 @@ namespace VRMR.App.ViewModels
             return Name ?? "";
         }
 
-        public void Update(TakeInfo info)
+        public void Update(TakeInfo info, RecordingIO.PartSummary part)
         {
             Info = info;
+            Part = part;
             OnPropertyChanged(string.Empty);
+        }
+
+        public static string Key(string path, string part)
+        {
+            return (path ?? "").ToUpperInvariant() + "|" + part;
         }
     }
 
-    /// <summary>The library panel: the takes, newest first, with search, open, delete and reveal.</summary>
+    /// <summary>
+    ///     The library panel: the takes, newest first, each with its parts under it, with search, open, delete and
+    ///     reveal.
+    /// </summary>
     public partial class LibraryViewModel : ObservableObject
     {
+        readonly HashSet<string> _folded = new(StringComparer.OrdinalIgnoreCase);
         readonly AppHost _host;
         readonly TakeLibrary _library;
         readonly TakeSession _session;
@@ -96,8 +138,13 @@ namespace VRMR.App.ViewModels
             _library = host.Library;
             _session = host.Session;
             _library.Changed += Rebuild;
-            _session.TakeChanged += SyncOpen;
+            _session.TakeChanged += Rebuild;
             _session.DirtyChanged += SyncOpen;
+            _session.EditsChanged += what =>
+            {
+                if (what == "parts" || what == "partName" || what == "*") Rebuild();
+            };
+            host.Parts.CurrentChanged += SyncCurrent;
             _library.Refresh();
         }
 
@@ -105,6 +152,9 @@ namespace VRMR.App.ViewModels
 
         /// <summary>Asks the view to confirm a deletion (the one dialog: it cannot be undone from inside the app).</summary>
         public Func<string, Task<bool>> ConfirmDelete { get; set; }
+
+        /// <summary>Asks the view to confirm removing a part of a take.</summary>
+        public Func<string, Task<bool>> ConfirmRemovePart { get; set; }
 
         /// <summary>Asks the view for a take file to open.</summary>
         public Func<Task<string>> PickFile { get; set; }
@@ -121,30 +171,36 @@ namespace VRMR.App.ViewModels
         {
             if (_syncingSelection || value == null || value.Unreadable) return;
             if (_host.Recording.IsRecording) return;
-            _ = _session.OpenAsync(value.Path);
+            _ = _session.OpenAsync(value.Path, false, value.PartId);
         }
 
         void Rebuild()
         {
             var all = _library.Items;
             var shown = TakeLibrary.Filter(all, Search).ToList();
-            var byPath = Items.ToDictionary(i => i.Path, StringComparer.OrdinalIgnoreCase);
+            var byKey = Items.ToDictionary(i => TakeItemViewModel.Key(i.Path, i.PartId));
+            var take = _session.Take;
             _syncingSelection = true;
             try
             {
-                string selectedPath = Selected?.Path ?? _session.Take?.FilePath;
+                string selectedKey = Selected != null ? TakeItemViewModel.Key(Selected.Path, Selected.PartId) :
+                    take?.FilePath != null ? TakeItemViewModel.Key(take.FilePath, take.PartId) : null;
                 Items.Clear();
                 foreach (var info in shown)
                 {
-                    if (byPath.TryGetValue(info.Path, out var vm)) vm.Update(info);
-                    else vm = new TakeItemViewModel(info);
-                    Items.Add(vm);
+                    var parts = PartsOf(info);
+                    var row = Row(byKey, info, null);
+                    row.PartCount = parts.Count;
+                    row.PartsShown = parts.Count > 0 && (!_folded.Contains(info.Path) || Search.Length > 0);
+                    Items.Add(row);
+                    if (row.PartsShown)
+                        foreach (var p in TakeLibrary.FilterParts(info, parts, Search))
+                            Items.Add(Row(byKey, info, p));
                 }
 
-                Selected = selectedPath == null
+                Selected = selectedKey == null
                     ? null
-                    : Items.FirstOrDefault(i =>
-                        string.Equals(i.Path, selectedPath, StringComparison.OrdinalIgnoreCase));
+                    : Items.FirstOrDefault(i => TakeItemViewModel.Key(i.Path, i.PartId) == selectedKey);
             }
             finally { _syncingSelection = false; }
 
@@ -157,15 +213,39 @@ namespace VRMR.App.ViewModels
             SyncOpen();
         }
 
+        static TakeItemViewModel Row(Dictionary<string, TakeItemViewModel> known, TakeInfo info,
+            RecordingIO.PartSummary part)
+        {
+            if (!known.TryGetValue(TakeItemViewModel.Key(info.Path, part?.Id), out var vm))
+                return new TakeItemViewModel(info, part);
+            vm.Update(info, part);
+            return vm;
+        }
+
+        /// <summary>
+        ///     A take's parts: as its file lists them, or as they are now for the open take. A single part is the take
+        ///     itself, so it is not listed.
+        /// </summary>
+        IReadOnlyList<RecordingIO.PartSummary> PartsOf(TakeInfo info)
+        {
+            var take = _session.Take;
+            if (take?.FilePath == null || !string.Equals(take.FilePath, info.Path, StringComparison.OrdinalIgnoreCase))
+                return info.Parts.Count < 2 ? Array.Empty<RecordingIO.PartSummary>() : info.Parts;
+            if (take.Parts.Count < 2) return Array.Empty<RecordingIO.PartSummary>();
+            return take.Parts.Select(p => RecordingIO.PartSummary.Of(
+                p.Id == take.PartId ? new TakePart { Id = p.Id, Name = take.Name, Edits = take.Edits } : p,
+                take.Duration)).ToList();
+        }
+
         void SyncOpen()
         {
             var take = _session.Take;
             foreach (var i in Items)
             {
-                bool open = take?.FilePath != null &&
+                bool open = take?.FilePath != null && i.PartId == take.PartId &&
                             string.Equals(i.Path, take.FilePath, StringComparison.OrdinalIgnoreCase);
                 i.IsOpen = open;
-                i.Name = open ? take.Name + (_session.Dirty ? " •" : "") : i.Info.Name;
+                i.Name = (open ? take.Name : i.Part?.Name ?? i.Info.Name) + (open && _session.Dirty ? " •" : "");
             }
 
             // Live (no take open) leaves nothing selected, so clicking any take opens it
@@ -175,18 +255,94 @@ namespace VRMR.App.ViewModels
                 try { Selected = null; }
                 finally { _syncingSelection = false; }
             }
-            else if (take?.FilePath != null && (Selected == null ||
-                                           !string.Equals(Selected.Path, take.FilePath,
-                                               StringComparison.OrdinalIgnoreCase)))
+            else if (take?.FilePath != null && (Selected == null || Selected.PartId != take.PartId ||
+                                                !string.Equals(Selected.Path, take.FilePath,
+                                                    StringComparison.OrdinalIgnoreCase)))
             {
                 _syncingSelection = true;
                 try
                 {
-                    Selected = Items.FirstOrDefault(i =>
-                        string.Equals(i.Path, take.FilePath, StringComparison.OrdinalIgnoreCase));
+                    Selected = Items.FirstOrDefault(i => i.PartId == take.PartId &&
+                                                         string.Equals(i.Path, take.FilePath,
+                                                             StringComparison.OrdinalIgnoreCase));
                 }
                 finally { _syncingSelection = false; }
             }
+
+            SyncCurrent();
+        }
+
+        void SyncCurrent()
+        {
+            var take = _session.Take;
+            var parts = _host.Parts;
+            foreach (var i in Items)
+            {
+                bool mine = i.IsPart && take?.FilePath != null &&
+                            string.Equals(i.Path, take.FilePath, StringComparison.OrdinalIgnoreCase);
+                i.IsSelectedPart = mine && i.PartId == parts.Selected;
+                i.IsPlayheadPart = mine && i.PartId == parts.UnderPlayhead;
+            }
+        }
+
+        /// <summary>Starts editing a take's or a part's name in its row (double-click, or Rename in its menu).</summary>
+        [RelayCommand]
+        void Rename(TakeItemViewModel item)
+        {
+            item ??= Selected;
+            if (item == null || item.Unreadable) return;
+            var take = _session.Take;
+            bool open = take?.FilePath != null && item.PartId == take.PartId &&
+                        string.Equals(item.Path, take.FilePath, StringComparison.OrdinalIgnoreCase);
+            item.EditName = open ? take.Name : item.Part?.Name ?? item.Info.Name;
+            item.IsRenaming = true;
+        }
+
+        /// <summary>Gives the row's take or part the name typed (Enter, or leaving the box).</summary>
+        public async Task CommitRenameAsync(TakeItemViewModel item)
+        {
+            if (item == null || !item.IsRenaming) return;
+            item.IsRenaming = false;
+            string name = (item.EditName ?? "").Trim();
+            if (name.Length == 0 || name == (item.Part?.Name ?? item.Info.Name)) return;
+            if (item.IsPart) await _host.Parts.RenameAsync(item.Path, item.PartId, name);
+            else await RenameTakeAsync(item.Path, name);
+        }
+
+        async Task RenameTakeAsync(string path, string name)
+        {
+            var take = _session.Take;
+            if (take?.FilePath != null && string.Equals(take.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                if (take.Whole == null) _session.SetName(name);
+                else _host.Status.Info("Open the whole take to rename it, or rename it on the Take tab.");
+                return;
+            }
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    var rec = RecordingIO.Load(path);
+                    rec.Name = name;
+                    RecordingIO.Save(rec, path);
+                });
+                _library.Refresh();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Rename take: " + ex);
+                _host.Status.Notify($"Could not rename the take: {ex.Message}", StatusKind.Error);
+            }
+        }
+
+        /// <summary>Folds or unfolds the parts under a take.</summary>
+        [RelayCommand]
+        void ToggleParts(TakeItemViewModel item)
+        {
+            if (item == null || item.IsPart) return;
+            if (!_folded.Remove(item.Path)) _folded.Add(item.Path);
+            Rebuild();
         }
 
         [RelayCommand]
@@ -227,6 +383,14 @@ namespace VRMR.App.ViewModels
         {
             item ??= Selected;
             if (item == null) return;
+            if (item.IsPart)
+            {
+                string name = item.Part.Name;
+                if (ConfirmRemovePart != null && !await ConfirmRemovePart(name)) return;
+                if (await _host.Parts.RemoveAsync(item.Path, item.PartId)) _host.Status.Info($"Removed the part {name}");
+                return;
+            }
+
             if (ConfirmDelete != null && !await ConfirmDelete(item.Info.Name)) return;
             try
             {

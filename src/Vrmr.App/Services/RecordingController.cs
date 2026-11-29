@@ -143,6 +143,9 @@ namespace VRMR.App.Services
         /// <summary>Seconds recorded so far.</summary>
         public double Elapsed => _recorder.RecordingTime;
 
+        /// <summary>How many times the take being recorded was split.</summary>
+        public int Splits => IsRecording ? _recorder.Splits.Count : 0;
+
         /// <summary>Frames of VRChat's own IK captured so far (a HUMR world), for the status line.</summary>
         public int VrcIkFrames => _recorder.Current?.Humr.Count ?? 0;
 
@@ -259,6 +262,17 @@ namespace VRMR.App.Services
             WatchInWorldTake();
             StateChanged?.Invoke();
             if (rec != null) Started?.Invoke(rec);
+        }
+
+        /// <summary>
+        ///     Splits the take being recorded at this moment without stopping: when it stops, each stretch is a part of
+        ///     the take.
+        /// </summary>
+        public void Split()
+        {
+            if (!_recorder.SplitRecording()) return;
+            _status.Info($"Split at {TimeText.Format(Elapsed, false)}: part {Splits + 1} starts here.");
+            StateChanged?.Invoke();
         }
 
         public void Stop()

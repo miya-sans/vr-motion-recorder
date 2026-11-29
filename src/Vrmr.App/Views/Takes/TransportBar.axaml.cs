@@ -8,7 +8,7 @@ namespace VRMR.App.Views.Takes
     /// </summary>
     public partial class TransportBar : UserControl
     {
-        const double HideLabelsBelow = 880, HideStepsBelow = 770;
+        const double HideLabelsBelow = 846, HideStepsBelow = 736;
 
         public TransportBar()
         {

@@ -11,6 +11,20 @@
     <StackPanel Margin="{DynamicResource PadPanel}">
 
       <!-- ============================================================ the take -->
+      <!-- a take or a part of one: never in doubt -->
+      <StackPanel Orientation="Horizontal" Spacing="6" Margin="{DynamicResource GapRowSmall}"
+                  IsVisible="{Binding HasTake}">
+        <Border Classes="badge" Margin="0" Background="{DynamicResource NeutralSoftBrush}"
+                IsVisible="{Binding !IsPart}" ToolTip.Tip="{Binding ScopeTip}">
+          <TextBlock Text="{Binding ScopeText}" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </Border>
+        <Border Classes="badge" Margin="0" Background="{DynamicResource AccentSoftBrush}"
+                IsVisible="{Binding IsPart}" ToolTip.Tip="{Binding ScopeTip}">
+          <TextBlock Text="{Binding ScopeText}" Foreground="{DynamicResource AccentBrush}" />
+        </Border>
+        <Button Classes="link" Content="{Binding WholeTakeLink}" Command="{Binding OpenWholeTakeCommand}"
+                IsVisible="{Binding IsPart}" VerticalAlignment="Center" ToolTip.Tip="Open the whole take" />
+      </StackPanel>
       <TextBox x:Name="NameBox" Text="{Binding Name}" FontWeight="SemiBold"
                IsEnabled="{Binding HasTake}" PlaceholderText="No take selected"
                ToolTip.Tip="The take's name: shown in the library and used for the exported files (F2)" />
@@ -32,6 +46,34 @@
           <SelectableTextBlock Text="{Binding SolverNotes}" Foreground="{DynamicResource TextFaintBrush}"
                                FontSize="{DynamicResource FontSecondary}" TextWrapping="Wrap" LineHeight="18"
                                Margin="{DynamicResource GapTop}" />
+        </StackPanel>
+      </c:Section>
+
+      <!-- ============================================================ parts -->
+      <c:Section Header="Parts" StateKey="take.parts" Summary="{Binding PartsSummary}"
+                 ToolTip.Tip="A long take split into its dances. Each part is listed under the take and has its own name, trims and settings; the take and its recording stay as they are.">
+        <StackPanel IsEnabled="{Binding HasTake}">
+          <TextBlock Classes="note" Text="Make and split parts from the timeline toolbar." IsVisible="{Binding !HasParts}" />
+          <c:Section Header="Pause detection" Level="2" IsExpanded="False" StateKey="take.parts.detect"
+                     IsVisible="{Binding !IsPart}">
+            <StackPanel>
+              <c:FieldRow Label="Pause" Unit="s"
+                          ToolTip.Tip="How long you hold still between two dances, at least">
+                <c:NumberField Value="{Binding PauseSeconds}" Minimum="0.5" Maximum="60" Step="0.5" Decimals="1"
+                               HorizontalAlignment="Left" Width="110" />
+              </c:FieldRow>
+              <c:FieldRow Label="Still below" Unit="cm/s"
+                          ToolTip.Tip="Slower movement counts as holding still: the mean speed of the headset, controllers and trackers (controllers count half)">
+                <c:NumberField Value="{Binding StillSpeed}" Minimum="1" Maximum="100" Step="1" Decimals="0"
+                               HorizontalAlignment="Left" Width="110" />
+              </c:FieldRow>
+              <c:FieldRow Label="Shortest part" Unit="s"
+                          ToolTip.Tip="Shorter stretches of motion are left out: walking to a spot, fixing a tracker">
+                <c:NumberField Value="{Binding ShortestPart}" Minimum="1" Maximum="600" Step="5" Decimals="0"
+                               HorizontalAlignment="Left" Width="110" />
+              </c:FieldRow>
+            </StackPanel>
+          </c:Section>
         </StackPanel>
       </c:Section>
 
@@ -59,6 +101,42 @@
             <c:NumberField Value="{Binding Smoothing}" Minimum="0" Maximum="1" Step="0.05" Decimals="2"
                            HorizontalAlignment="Left" Width="110" />
           </c:FieldRow>
+
+          <c:Section Header="Meshes" Level="2" IsExpanded="{Binding Meshes.Expanded, Mode=TwoWay}"
+                     StateKey="take.meshes" Summary="{Binding Meshes.Summary}"
+                     ToolTip.Tip="Untick a mesh of the avatar on screen to leave it out of the 3D view: an outfit piece that covers the body, say. Only the view changes, not the take or its exports.">
+            <StackPanel DataContext="{Binding Meshes}" x:DataType="vm:AvatarMeshesViewModel">
+              <TextBlock Text="{Binding MeshInfo}" Classes="note"
+                         IsVisible="{Binding MeshInfo, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <WrapPanel Margin="{DynamicResource GapRowSmall}">
+                <c:ToggleChip Content="Hair" IsChecked="{Binding HairShown}" IsVisible="{Binding HasHair}"
+                              ToolTip.Tip="{Binding HairTip}" Margin="0,0,6,6" />
+                <c:ToggleChip Content="Clothes" IsChecked="{Binding ClothesShown}" IsVisible="{Binding HasClothes}"
+                              ToolTip.Tip="{Binding ClothesTip}" Margin="0,0,6,6" />
+                <c:ToggleChip Content="Underwear" IsChecked="{Binding UnderwearShown}"
+                              IsVisible="{Binding HasUnderwear}" ToolTip.Tip="{Binding UnderwearTip}" Margin="0,0,6,6" />
+                <c:ToggleChip Content="Kemono" IsChecked="{Binding KemonoShown}" IsVisible="{Binding HasKemono}"
+                              ToolTip.Tip="{Binding KemonoTip}" Margin="0,0,6,6" />
+                <Button Classes="link" Content="Show all" Command="{Binding ShowAllMeshesCommand}"
+                        IsVisible="{Binding AnyHidden}" VerticalAlignment="Center" Margin="0,0,6,6"
+                        ToolTip.Tip="Show every mesh of this avatar again" />
+              </WrapPanel>
+              <ItemsControl x:Name="MeshList" ItemsSource="{Binding Meshes}" IsVisible="{Binding HasMeshes}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="2" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MeshRowViewModel">
+                    <CheckBox IsChecked="{Binding Shown}" ToolTip.Tip="{Binding Tip}">
+                      <TextBlock Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </CheckBox>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:Section>
 
           <c:Section Header="Avatar links" Level="2" IsExpanded="False" StateKey="take.avatar.links">
             <StackPanel>

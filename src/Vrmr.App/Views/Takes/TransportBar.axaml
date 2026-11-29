@@ -32,15 +32,25 @@
 
       <Rectangle Classes="divider" Width="1" Height="18" Margin="8,0" />
       <c:IconButton Icon="{DynamicResource Icon.TrimIn}" Command="{Binding SetInCommand}" IsEnabled="{Binding HasTake}"
-                    ToolTip.Tip="Start the take at the playhead (I)" />
+                    ToolTip.Tip="Start here (I): the selected part, else the part under the playhead, else the next one. A take without parts starts here." />
       <c:IconButton Icon="{DynamicResource Icon.TrimOut}" Command="{Binding SetOutCommand}"
-                    IsEnabled="{Binding HasTake}" ToolTip.Tip="End the take at the playhead (O)" />
-      <c:IconButton Icon="{DynamicResource Icon.Cut}" Command="{Binding CutCommand}" IsEnabled="{Binding HasSelection}"
-                    ToolTip.Tip="Remove the selected range (Del). Drag in the timeline's lanes to select; right-click a cut to bring it back." />
-      <c:IconButton Icon="{DynamicResource Icon.Keep}" Command="{Binding KeepCommand}"
-                    IsEnabled="{Binding HasSelection}" ToolTip.Tip="Keep only the selected range" />
-      <c:IconButton Icon="{DynamicResource Icon.Reset}" Command="{Binding ResetEditsCommand}"
-                    IsEnabled="{Binding HasTake}" ToolTip.Tip="Remove every trim and cut" />
+                    IsEnabled="{Binding HasTake}"
+                    ToolTip.Tip="End here (O): the selected part, else the part under the playhead, else the one before. A take without parts ends here." />
+      <c:IconButton Icon="{DynamicResource Icon.SplitPauses}" Command="{Binding Inspector.SplitAtPausesCommand}"
+                    IsEnabled="{Binding Inspector.CanSplitAtPauses}"
+                    ToolTip.Tip="Split the take into parts at the pauses where you stand or sit still. The parts are listed under the take; their settings are under Take → Parts." />
+      <c:IconButton Icon="{DynamicResource Icon.SplitPlayhead}" Command="{Binding Inspector.SplitAtPlayheadCommand}"
+                    IsEnabled="{Binding HasTake}"
+                    ToolTip.Tip="Split the part under the playhead in two there, or the take when it has no parts yet" />
+      <c:IconButton Icon="{DynamicResource Icon.NewPart}" Command="{Binding Inspector.NewPartCommand}"
+                    IsEnabled="{Binding HasTake}"
+                    ToolTip.Tip="New part: makes the stretch selected on the timeline a part (drag across the lanes to select). With no selection, fills the stretch without a part around the playhead." />
+      <c:IconButton Icon="{DynamicResource Icon.DeletePart}" Command="{Binding Inspector.DeletePartCommand}"
+                    IsEnabled="{Binding Inspector.CanDeletePart}"
+                    ToolTip.Tip="Delete the part being worked on: the selected one, else the one under the playhead. The take keeps its recording; undo brings the part back." />
+      <c:IconButton Icon="{DynamicResource Icon.RemoveParts}" Command="{Binding Inspector.RemovePartsCommand}"
+                    IsEnabled="{Binding Inspector.HasParts}"
+                    ToolTip.Tip="Remove all parts of this take. The take keeps its recording; undo brings them back." />
 
       <Rectangle Classes="divider" Width="1" Height="18" Margin="8,0" />
       <c:IconButton x:Name="OriginButton" Icon="{DynamicResource Icon.Origin}" Content="Origin"

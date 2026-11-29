@@ -625,6 +625,14 @@ namespace VRMR
             return acc;
         }
 
+        /// <summary>A copy that can be changed without touching this list (the linked calibration is shared).</summary>
+        public EditList Clone()
+        {
+            var copy = FromJson(Json.ParseObject(Json.Serialize(ToJson())));
+            if (Snapshot != null) copy.Snapshot = Snapshot;
+            return copy;
+        }
+
         public Dictionary<string, object> ToJson()
         {
             return new Dictionary<string, object>
@@ -714,6 +722,83 @@ namespace VRMR
         }
     }
 
+    /// <summary>
+    ///     A part of a take (one dance of a long session): its own name, notes and edit list over the take's recorded
+    ///     data. Parts are saved in the take's file; the recorded data is shared.
+    /// </summary>
+    public sealed class TakePart
+    {
+        public EditList Edits = new();
+        public string Id = "";
+        public string Name = "";
+        public string Notes = "";
+
+        /// <summary>The part's range in source seconds.</summary>
+        public double Start => Math.Max(0, Edits.TrimIn);
+
+        public double End(double duration)
+        {
+            return Edits.TrimOut < 0 ? duration : Math.Min(duration, Edits.TrimOut);
+        }
+
+        public static string NewId()
+        {
+            return Guid.NewGuid().ToString("N").Substring(0, 12);
+        }
+
+        public Dictionary<string, object> ToJson()
+        {
+            return new Dictionary<string, object>
+                { ["id"] = Id, ["name"] = Name, ["notes"] = Notes, ["edits"] = Edits.ToJson() };
+        }
+
+        public static TakePart FromJson(Dictionary<string, object> d)
+        {
+            return new TakePart
+            {
+                Id = d.GetStr("id", ""), Name = d.GetStr("name", ""), Notes = d.GetStr("notes", ""),
+                Edits = EditList.FromJson(d.GetObj("edits"))
+            };
+        }
+
+        /// <summary>
+        ///     The parts of a take split at the given times (source seconds), each with a copy of the edits; none when no
+        ///     split leaves at least <paramref name="shortest" /> seconds on both sides (a take is never one part).
+        /// </summary>
+        public static List<TakePart> SplitAt(EditList edits, IEnumerable<double> times, double duration, string name,
+            double shortest = 1)
+        {
+            var cuts = new List<double>();
+            foreach (double t in times.OrderBy(t => t))
+                if (t - (cuts.Count > 0 ? cuts[cuts.Count - 1] : 0) >= shortest && duration - t >= shortest)
+                    cuts.Add(t);
+            var parts = new List<TakePart>();
+            if (cuts.Count == 0) return parts;
+            for (int i = 0; i <= cuts.Count; i++)
+            {
+                var e = edits.Clone();
+                e.TrimIn = i == 0 ? 0 : cuts[i - 1];
+                e.TrimOut = i == cuts.Count ? -1 : cuts[i];
+                parts.Add(new TakePart { Id = NewId(), Name = $"{name} {i + 1}", Edits = e });
+            }
+
+            return parts;
+        }
+
+        public static List<TakePart> ListFromJson(List<object> list)
+        {
+            var parts = new List<TakePart>();
+            foreach (object o in list ?? new List<object>())
+                if (o is Dictionary<string, object> d)
+                {
+                    var p = FromJson(d);
+                    if (p.Id.Length > 0) parts.Add(p);
+                }
+
+            return parts;
+        }
+    }
+
     public sealed class Recording
     {
         public readonly List<RecEvent> Events = new();
@@ -745,7 +830,28 @@ namespace VRMR
 
         public float UserEyeHeight; // measured HMD height at calibration (meters, real world)
 
+        List<TakePart> _parts = new();
         List<object> _pendingExportOff;
+
+        /// <summary>
+        ///     The take's parts, in the order they were split. A part view reads and replaces its whole take's list.
+        ///     Replace the list to change it: views and saves may hold the old one.
+        /// </summary>
+        public List<TakePart> Parts
+        {
+            get => Whole?.Parts ?? _parts;
+            set
+            {
+                if (Whole != null) Whole.Parts = value;
+                else _parts = value ?? new List<TakePart>();
+            }
+        }
+
+        /// <summary>The take this is a part view of (see <see cref="PartView" />), or null for a whole take.</summary>
+        public Recording Whole { get; private set; }
+
+        /// <summary>The part this view shows, or null for a whole take.</summary>
+        public string PartId { get; private set; }
 
         public IEnumerable<PoseStream> Devices => Streams.Where(s => s.Kind == StreamKind.OpenVRDevice);
 
@@ -766,6 +872,38 @@ namespace VRMR
             var copy = (Recording)MemberwiseClone();
             copy.Edits = edits ?? throw new ArgumentNullException(nameof(edits));
             return copy;
+        }
+
+        /// <summary>
+        ///     A view of one part of this take, edited like a take of its own: its name, notes and edit list are the
+        ///     view's; the recorded data is shared as with <see cref="WithEdits" />. Null when there is no such part.
+        /// </summary>
+        public Recording PartView(string id)
+        {
+            var whole = Whole ?? this;
+            var part = whole.Parts.Find(p => p.Id == id);
+            if (part == null) return null;
+            var view = whole.WithEdits(part.Edits.Clone());
+            view.Whole = whole;
+            view.PartId = id;
+            view.Name = part.Name;
+            view.Notes = part.Notes;
+            return view;
+        }
+
+        /// <summary>
+        ///     What the take's file holds: this take, or for a part view its whole take with the view's name, notes, edits
+        ///     and skeleton in its part list.
+        /// </summary>
+        public Recording ForFile()
+        {
+            if (Whole == null) return this;
+            var file = Whole.WithEdits(Whole.Edits);
+            file.Parts = Whole.Parts.Select(p => p.Id == PartId
+                ? new TakePart { Id = PartId, Name = Name, Notes = Notes, Edits = Edits }
+                : p).ToList();
+            file.Profile = Profile;
+            return file;
         }
 
         public ParamTrack GetOrAddParam(string name, ParamType type)
@@ -824,7 +962,8 @@ namespace VRMR
                 ["avatarEyeHeight"] = (double)AvatarEyeHeight, ["userEyeHeight"] = (double)UserEyeHeight,
                 ["notes"] = Notes, ["edits"] = Edits.ToJson(), ["extra"] = Extra,
                 ["paramExport"] = Params.Where(p => !p.Export).Select(p => (object)p.Name).ToList(),
-                ["humrTarget"] = Humr.Target, ["faceKeys"] = FaceKeyTolerance
+                ["humrTarget"] = Humr.Target, ["faceKeys"] = FaceKeyTolerance,
+                ["parts"] = Parts.Select(p => (object)p.ToJson()).ToList()
             };
         }
 
@@ -845,6 +984,7 @@ namespace VRMR
             Extra = m.GetObj("extra") ?? new Dictionary<string, object>();
             Humr.Target = m.GetStr("humrTarget", "");
             FaceKeyTolerance = m.GetNum("faceKeys");
+            Parts = TakePart.ListFromJson(m.GetList("parts"));
             var off = m.GetList("paramExport");
             if (off != null)
                 foreach (object o in off)

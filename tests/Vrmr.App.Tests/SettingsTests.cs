@@ -14,6 +14,7 @@ using VRMR.App.Controls;
 using VRMR.App.Platform;
 using VRMR.App.Services;
 using VRMR.App.ViewModels;
+using VRMR.App.Views;
 using VRMR.App.Views.Settings;
 using Xunit;
 
@@ -599,10 +600,10 @@ namespace VRMR.App.Tests
             using (data)
             using (host)
             {
-                var view = settings.View;
-                settings.Show(SettingsCategory.View);
-                Assert.Equal("", view.MeshInfo); // nothing is read while the page is closed
-                settings.SetActive(true);
+                var view = new AvatarMeshesViewModel(host);
+                view.SetVisible(true);
+                Assert.Equal("", view.MeshInfo); // nothing is read while the section is closed
+                view.Expanded = true;
                 Assert.Contains("Open a take", view.MeshInfo);
                 Assert.False(view.HasMeshes);
 
@@ -624,24 +625,36 @@ namespace VRMR.App.Tests
             await HeadlessUi.RunAsync(async () =>
             {
                 using var host = PrivateData.NewHost(new AvaloniaUiDispatcher());
-                var settings = new SettingsViewModel(host);
-                var view = settings.View;
+                var view = new AvatarMeshesViewModel(host) { Expanded = true };
                 await SolveTakeWithLibraryAvatar(host);
-                settings.Show(SettingsCategory.View);
-                settings.SetActive(true);
+                view.SetVisible(true);
                 await view.MeshLoad;
                 Assert.True(view.HasMeshes, "no meshes were listed: " + view.MeshInfo);
-                var before = host.Settings.PreviewHiddenMeshes.ToList();
+                var before = host.Settings.PreviewHiddenMeshes;
+                var profile = host.Session.Clip.Profile;
                 try
                 {
                     var row = view.Meshes.First(m => m.Shown);
                     row.Shown = false;
-                    Assert.Contains(row.Name, host.Settings.PreviewHiddenMeshes);
+                    Assert.Contains(row.Name, host.AvatarService.HiddenMeshes(profile));
                     Assert.True(view.AnyHidden);
                     Assert.Contains($"of {view.Meshes.Count} meshes shown", view.MeshInfo);
+                    Assert.Equal("1 hidden", view.Summary);
+                    host.Session.Undo();
+                    Assert.True(row.Shown);
+                    host.Session.Redo();
+                    Assert.False(row.Shown);
                     view.ShowAllMeshesCommand.Execute(null);
-                    Assert.DoesNotContain(row.Name, host.Settings.PreviewHiddenMeshes);
+                    Assert.DoesNotContain(row.Name, host.AvatarService.HiddenMeshes(profile));
                     Assert.All(view.Meshes, m => Assert.True(m.Shown));
+                    if (view.HasClothes)
+                    {
+                        view.ClothesShown = false;
+                        Assert.All(view.Meshes.Where(m => m.Kind == MeshKind.Clothes), m => Assert.False(m.Shown));
+                        Assert.False(view.ClothesShown);
+                        view.ClothesShown = true;
+                        Assert.All(view.Meshes, m => Assert.True(m.Shown));
+                    }
                 }
                 finally
                 {
@@ -849,13 +862,21 @@ namespace VRMR.App.Tests
                 Assert.False(settings.Avatars.IsEmpty);
                 Assert.NotNull(HeadlessUi.Capture(window, "settings-avatars-real"));
 
-                await SolveTakeWithLibraryAvatar(host);
-                settings.Show(SettingsCategory.View);
-                await settings.View.MeshLoad;
-                Assert.True(settings.View.HasMeshes, "no meshes were listed: " + settings.View.MeshInfo);
-                await HeadlessUi.SettleAsync(80);
-                Assert.NotNull(HeadlessUi.Capture(window, "settings-view-real"));
                 window.Close();
+
+                await SolveTakeWithLibraryAvatar(host);
+                var main = new MainWindow(new ShellViewModel(host)) { Width = 1400, Height = 860 };
+                main.Show();
+                var shell = (ShellViewModel)main.DataContext;
+                shell.Takes.InspectorTab = TakesWorkspaceViewModel.TakeTab;
+                var meshes = shell.Takes.Inspector.Meshes;
+                meshes.Expanded = true;
+                await HeadlessUi.SettleAsync(150);
+                await meshes.MeshLoad;
+                Assert.True(meshes.HasMeshes, "no meshes were listed: " + meshes.MeshInfo);
+                await HeadlessUi.SettleAsync(80);
+                Assert.NotNull(HeadlessUi.Capture(main, "take-meshes-real"));
+                main.Close();
             });
         }
     }

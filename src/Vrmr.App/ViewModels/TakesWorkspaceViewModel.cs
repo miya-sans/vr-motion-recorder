@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -46,10 +47,13 @@ namespace VRMR.App.ViewModels
 
         [ObservableProperty] bool _isPlaying;
         [ObservableProperty] bool _isSolving;
-        string _lastTakePath;
+        string _lastTakePath, _lastTakePart;
         IDisposable _liveWatch;
         [ObservableProperty] bool _loop = true;
         List<double[]> _segments = new();
+
+        /// <summary>The kept stretches of the part being worked on in the whole take, which Loop stays in; else null.</summary>
+        List<double[]> _partSegments;
         [ObservableProperty] bool _showBaseStations;
 
         /// <summary>Moving a left or right tracker in the calibration view mirrors it onto its partner.</summary>
@@ -82,7 +86,7 @@ namespace VRMR.App.ViewModels
             _session = host.Session;
             _clock = host.Clock;
             _settings = host.SettingsStore;
-            Timeline = new TimelineViewModel(_session, _clock, host.Ui);
+            Timeline = new TimelineViewModel(_session, _clock, host.Ui, host.Parts);
             PlacementTool = new PlacementTool(host.Placement, host.TakePresenter, _session, _clock);
             CalibrationTool = new CalibrationTool(host.TakePresenter, _session);
             CalibrationTool.Changed += () =>
@@ -101,6 +105,7 @@ namespace VRMR.App.ViewModels
             _session.TakeChanged += OnTakeChanged;
             _session.ClipChanged += OnClipChanged;
             _session.EditsChanged += OnEditsChanged;
+            host.Parts.CurrentChanged += RecomputePartSegments;
             _session.SolveChanged += OnSolveChanged;
             _session.DirtyChanged += () => OnPropertyChanged(nameof(TakeTitle));
             _session.History.Changed += () =>
@@ -448,7 +453,7 @@ namespace VRMR.App.ViewModels
             if (!_active) return;
             if (_clock.Playing && _session.Take != null)
             {
-                _clock.Advance(Math.Min(0.1, elapsed.TotalSeconds), _segments);
+                _clock.Advance(Math.Min(0.1, elapsed.TotalSeconds), PlaySegments);
                 if (_host.FaceReplay.Enabled) _host.FaceReplay.Send(_session.Take, _clock.Playhead);
             }
             else if (IsLive || _host.Recording.IsRecording)
@@ -468,7 +473,12 @@ namespace VRMR.App.ViewModels
         {
             var take = _session.Take;
             HasTake = take != null;
-            if (take?.FilePath != null) _lastTakePath = take.FilePath;
+            if (take?.FilePath != null)
+            {
+                _lastTakePath = take.FilePath;
+                _lastTakePart = take.PartId;
+            }
+
             OnPropertyChanged(nameof(IsLive));
             ShowCalibrationPose = false;
             if (take == null)
@@ -554,6 +564,29 @@ namespace VRMR.App.ViewModels
         {
             var take = _session.Take;
             _segments = take != null ? take.Edits.Segments(take.Duration) : new List<double[]>();
+            RecomputePartSegments();
+        }
+
+        /// <summary>What playback goes through: with Loop on, the part being worked on in the whole take; else the take.</summary>
+        List<double[]> PlaySegments => Loop && _partSegments != null ? _partSegments : _segments;
+
+        void RecomputePartSegments()
+        {
+            var take = _session.Take;
+            string id = _host.Parts.Current;
+            var part = take == null || take.Whole != null || id == null ? null : take.Parts.Find(p => p.Id == id);
+            if (part == null)
+            {
+                _partSegments = null;
+                return;
+            }
+
+            // only where the whole take was solved
+            var own = part.Edits.Segments(take.Duration);
+            _partSegments = own.SelectMany(a => _segments
+                    .Select(b => new[] { Math.Max(a[0], b[0]), Math.Min(a[1], b[1]) }))
+                .Where(s => s[1] - s[0] > 1e-4).ToList();
+            if (_partSegments.Count == 0) _partSegments = null;
         }
 
         void UpdateTimeText()
@@ -577,7 +610,7 @@ namespace VRMR.App.ViewModels
             else
             {
                 _host.FaceReplay.Restart();
-                _clock.Play(_segments);
+                _clock.Play(PlaySegments);
             }
         }
 
@@ -700,7 +733,8 @@ namespace VRMR.App.ViewModels
                 return;
             }
 
-            if (!_host.Recording.IsRecording && File.Exists(_lastTakePath) && await _session.OpenAsync(_lastTakePath))
+            if (!_host.Recording.IsRecording && File.Exists(_lastTakePath) &&
+                await _session.OpenAsync(_lastTakePath, false, _lastTakePart))
                 return;
             _host.Ui.Post(() => OnPropertyChanged(nameof(IsLive))); // nothing to leave for: the button stays on
         }

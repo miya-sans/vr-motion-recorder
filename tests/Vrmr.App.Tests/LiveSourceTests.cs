@@ -411,6 +411,34 @@ namespace VRMR.App.Tests
         }
 
         [Fact]
+        public void SplittingWhileRecordingMakesPartsWithoutStopping()
+        {
+            using var rig = new Rig();
+            rig.AttachSteamVr();
+            rig.Feed();
+            var recording = rig.Host.Recording;
+            recording.Start();
+            rig.Ui.RunPosted();
+            Assert.True(rig.Shell.IsRecording);
+            Assert.Equal("Split", rig.Shell.SplitText);
+            rig.FeedFor(1.3);
+            rig.Shell.SplitRecordingCommand.Execute(null);
+            rig.Ui.RunPosted();
+            Assert.True(recording.IsRecording);
+            Assert.Equal("Split · 2 parts", rig.Shell.SplitText);
+            rig.FeedFor(1.3);
+            recording.Stop();
+            rig.Ui.RunPosted();
+
+            var take = RecordingIO.Load(Assert.Single(Directory.GetFiles(rig.Data.TakesDir, "*.vrmr")));
+            Assert.Equal(2, take.Parts.Count);
+            Assert.Equal(0, take.Parts[0].Start);
+            Assert.Equal(take.Parts[0].End(take.Duration), take.Parts[1].Start, 6);
+            Assert.InRange(take.Parts[1].Start, 1.2, take.Duration - 1);
+            Assert.Equal(-1, take.Parts[1].Edits.TrimOut);
+        }
+
+        [Fact]
         public void TheHotkeyAndTheVrchatParameterStartAndStopRecording()
         {
             using var rig = new Rig();

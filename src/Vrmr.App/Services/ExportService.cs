@@ -15,6 +15,7 @@ namespace VRMR.App.Services
     /// </summary>
     public sealed class ExportService
     {
+        const string PartsKey = "export.parts";
         const string SplitKey = "export.splitAvatars";
 
         /// <summary>An avatar's stretch shorter than this (seconds) is left out of a per-avatar export.</summary>
@@ -27,6 +28,7 @@ namespace VRMR.App.Services
         readonly SettingsStore _settings;
         readonly StatusService _status;
         readonly ExportStores _stores;
+        readonly TakeParts _parts;
         readonly IUiDispatcher _ui;
         readonly UiStateStore _uiState;
         StatusProgress _bar;
@@ -35,10 +37,12 @@ namespace VRMR.App.Services
         string _reportedText = "";
 
         /// <param name="formats">What can be exported; the formats of a take when left out.</param>
+        /// <param name="parts">The open take's parts, for writing them; without it the open take is written.</param>
         public ExportService(SettingsStore settings, UiStateStore uiState, TakeSession session, AvatarLibrary avatars,
             StatusService status, IUiDispatcher ui,
-            IReadOnlyList<ExportFormat> formats = null)
+            IReadOnlyList<ExportFormat> formats = null, TakeParts parts = null)
         {
+            _parts = parts;
             _settings = settings;
             _uiState = uiState;
             _session = session;
@@ -102,6 +106,16 @@ namespace VRMR.App.Services
                 string path = (value ?? "").Trim();
                 if (FaceMeshPath != path) _settings.Update(nameof(Settings.FaceMeshPath), s => s.FaceMeshPath = path);
             }
+        }
+
+        /// <summary>
+        ///     What a take with parts is written as: 0 the open take (a part, or the whole take), 1 the current part (the
+        ///     selected one, else the one under the playhead), 2 every part, each to files of its own.
+        /// </summary>
+        public int PartsChoice
+        {
+            get => (int)Math.Max(0, Math.Min(2, _uiState.GetNumber(PartsKey, 0)));
+            set => _uiState.Set(PartsKey, Math.Max(0, Math.Min(2, value)));
         }
 
         /// <summary>
@@ -219,6 +233,8 @@ namespace VRMR.App.Services
             if (IsExporting) return ExportResult.Skipped("An export is already running. Wait until it is done.");
             var job = BuildJob();
             if (job.Formats.Count == 0) return ExportResult.Skipped("Choose at least one format.");
+            var pieces = Pieces(take, out string partsProblem);
+            if (partsProblem != null) return ExportResult.Skipped(partsProblem);
 
             IsExporting = true;
             _bar = _status.Begin("Exporting " + take.Name);
@@ -236,8 +252,9 @@ namespace VRMR.App.Services
                         Take = take, Clip = _session.Clip, Edits = take.Edits, Solve = _session.MakeBakeOptions(),
                         Job = job,
                         Name = ExportFolders.SafeName(take.Name), Root = Folders.ExportDir,
-                        Dir = Folders.TakeDir(take.Name),
-                        FaceMesh = FaceMeshPath, FaceNaming = S.FaceNaming, Split = SplitAtAvatarChanges
+                        Dir = Folders.TakeDir(FolderName(take, pieces)),
+                        FaceMesh = FaceMeshPath, FaceNaming = S.FaceNaming, Split = SplitAtAvatarChanges,
+                        Pieces = pieces
                     };
                     dir = run.Dir;
                     result = await OnWorker(() => Write(run));
@@ -251,6 +268,46 @@ namespace VRMR.App.Services
 
             Finish(result);
             return result;
+        }
+
+        /// <summary>
+        ///     The parts to write instead of the open take, each with its name and solve options; null to write the open
+        ///     take as it is (it has no parts, or it is the part asked for).
+        /// </summary>
+        List<ExportPiece> Pieces(Recording take, out string problem)
+        {
+            problem = null;
+            var whole = take.Whole ?? take;
+            if (_parts == null || PartsChoice == 0 || whole.Parts.Count < 2) return null;
+            if (PartsChoice == 1)
+            {
+                string id = _parts.Current;
+                if (id == null)
+                {
+                    problem =
+                        "No part is selected or under the playhead. Pick one on the timeline's Parts lane, or export the open take.";
+                    return null;
+                }
+
+                return id == take.PartId ? null : new List<ExportPiece> { Piece(take, id) };
+            }
+
+            return whole.Parts.Select(p => Piece(take, p.Id)).ToList();
+        }
+
+        /// <summary>The folder a take's files go into is named after the take, or after the one part written.</summary>
+        static string FolderName(Recording take, List<ExportPiece> pieces)
+        {
+            if (pieces == null) return take.Name;
+            return pieces.Count == 1 ? pieces[0].Name : (take.Whole ?? take).Name;
+        }
+
+        ExportPiece Piece(Recording take, string id)
+        {
+            var view = id == take.PartId ? take : take.PartView(id);
+            var options = _session.MakeBakeOptions();
+            options.Calibration = (view.Edits.Calib ?? S.CalibrationDefaults).Clone();
+            return new ExportPiece { Take = view, Name = view.Name, Solve = options };
         }
 
         /// <summary>Waits until the clip shows every edit of the take. Returns why the export cannot go on, or null.</summary>
@@ -348,6 +405,26 @@ namespace VRMR.App.Services
         {
             var take = run.Take;
             var parts = new List<ExportPart>();
+            if (run.Pieces != null)
+            {
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int k = 0; k < run.Pieces.Count; k++)
+                {
+                    var piece = run.Pieces[k];
+                    string name = ExportFolders.SafeName(piece.Name);
+                    for (int n = 2; !names.Add(name); n++) name = ExportFolders.SafeName(piece.Name) + "_" + n;
+                    string stage = $"Solving {piece.Name} ({k + 1} of {run.Pieces.Count})…";
+                    int index = k;
+                    var clip = piece.Take == take
+                        ? run.Clip
+                        : SolvePart(piece.Take, piece.Take.Edits, _avatars.TargetFor(piece.Take, out _), piece.Solve,
+                            f => Report(stage, (index + f) / run.Pieces.Count));
+                    parts.Add(new ExportPart { Take = piece.Take, Clip = clip, Dir = run.Dir, Name = name });
+                }
+
+                return parts;
+            }
+
             var stretches = run.Split ? AvatarLibrary.AvatarSegments(take) : null;
             if (stretches == null || stretches.Count < 2)
             {
@@ -476,6 +553,17 @@ namespace VRMR.App.Services
             public string Name, Root, Dir, FaceMesh, FaceNaming;
             public BakeOptions Solve;
             public bool Split;
+            public Recording Take;
+
+            /// <summary>The parts to write instead of the take, or null.</summary>
+            public List<ExportPiece> Pieces;
+        }
+
+        /// <summary>One part of the take to write: a view of it with the part's edits, its name and solve options.</summary>
+        sealed class ExportPiece
+        {
+            public string Name;
+            public BakeOptions Solve;
             public Recording Take;
         }
     }

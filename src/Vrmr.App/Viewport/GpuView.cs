@@ -41,8 +41,11 @@ namespace VRMR.App.Viewport
             ActualThemeVariantChanged += (o, e) => ApplyTheme();
         }
 
-        /// <summary>The names of the avatar's meshes the user hid (Settings → View); asked for every scene change.</summary>
-        public Func<IReadOnlyList<string>> HiddenMeshes { get; set; }
+        /// <summary>
+        ///     The names of an avatar's meshes the user hid (Take → Body → Meshes); asked for every scene change. The
+        ///     same list is returned until it changes.
+        /// </summary>
+        public Func<AvatarProfile, IReadOnlyList<string>> HiddenMeshes { get; set; }
 
         /// <summary>The host-owned mesh cache used by the preview.</summary>
         public AvatarMeshLoader Meshes { get; set; } = new(SkiaTextureDecoder.Decode);
@@ -102,7 +105,7 @@ namespace VRMR.App.Viewport
                     if (s.FaceWeights != null)
                         foreach (var kv in s.FaceWeights)
                             a.Face.Set(kv.Key, kv.Value);
-                    a.HiddenParts = HiddenParts(model);
+                    a.HiddenParts = HiddenParts(model, p);
                 }
             }
 
@@ -241,9 +244,9 @@ namespace VRMR.App.Viewport
             return entry.Model;
         }
 
-        bool[] HiddenParts(MeshModel model)
+        bool[] HiddenParts(MeshModel model, AvatarProfile profile)
         {
-            var names = HiddenMeshes?.Invoke();
+            var names = HiddenMeshes?.Invoke(profile);
             if (names == null || names.Count == 0) return null;
             if (!ReferenceEquals(names, _hiddenNames) || _hiddenFor != model)
             {

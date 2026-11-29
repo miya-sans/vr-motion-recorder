@@ -19,6 +19,9 @@ namespace VRMR
     {
         public static double Pad = 0.15;
 
+        /// <summary>The longest a jump or drop lasts (s).</summary>
+        public static double MaxAir = 4;
+
         /// <summary>Diagnostics: false = no jump handling (the old behaviour: jumps stay in HUMR and the fusion).</summary>
         public static bool Enabled = true;
 
@@ -66,6 +69,20 @@ namespace VRMR
             return Jumps.Count == 0 ? "" : $"VRChat jumps at {string.Join("; ", Jumps.Select(j => j.ToString()))}";
         }
 
+        /// <summary>
+        ///     When VelocityY last comes to rest within a..b (its last sample near 0 before <see cref="MaxAir" /> has
+        ///     passed), or null.
+        /// </summary>
+        static double? Settled(ParamTrack vy, double a, double b)
+        {
+            if (vy == null) return null;
+            double? rest = null;
+            for (int i = 0; i < vy.Count && vy.T[i] <= Math.Min(b, a + MaxAir); i++)
+                if (vy.T[i] >= a && Math.Abs(vy.V[i]) < 0.2f)
+                    rest = vy.T[i];
+            return rest;
+        }
+
         public static VrcJumps Detect(Recording rec, AvatarProfile prof)
         {
             var res = new VrcJumps();
@@ -110,6 +127,11 @@ namespace VRMR
             }
 
             if (spans.Count == 0) return res;
+            // longer off the ground is no jump (VRChat stopped sending Grounded, flying, a world's own movement): it ends
+            // where VelocityY settles after the take-off, else after MaxAir
+            foreach (double[] sp in spans)
+                if (sp[1] - sp[0] > MaxAir)
+                    sp[1] = Settled(vy, sp[0], sp[1]) ?? sp[0] + MaxAir;
             foreach (double[] sp in spans)
                 res.Jumps.Add(new Jump
                 {

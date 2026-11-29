@@ -11,7 +11,7 @@
     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                 Margin="48,0,48,10">
       <c:ToggleChip Content="Mesh" IsChecked="{Binding ShowMesh}"
-                    ToolTip.Tip="The avatar's own mesh. Single meshes can be hidden under Settings → View." />
+                    ToolTip.Tip="The avatar's own mesh. Single meshes can be hidden under Take → Body → Meshes." />
       <c:ToggleChip Content="Skeleton" IsChecked="{Binding ShowSkeleton}" ToolTip.Tip="The bones, over the mesh" />
       <c:ToggleChip Content="Devices" IsChecked="{Binding ShowDevices}"
                     ToolTip.Tip="The controllers and trackers, where the take recorded them or where they are now" />
