@@ -78,6 +78,9 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasBlenderPath))]
         string _blenderPath;
 
+        [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExportsMoved))]
+        string _exportsFolder;
+
         [ObservableProperty] bool _hasProjects;
 
         [ObservableProperty]
@@ -95,6 +98,7 @@ namespace VRMR.App.ViewModels
             var s = host.Settings;
             _recordingsFolder = s.RecordingsPath;
             _avatarFolder = s.AvatarLibraryPath;
+            _exportsFolder = s.ExportsPath;
             _projectFolder = s.ProjectFolder;
             _blenderPath = s.BlenderPath ?? "";
             host.Environment.Changed += RefreshStates;
@@ -105,6 +109,7 @@ namespace VRMR.App.ViewModels
 
         public StatusRowViewModel Recordings { get; } = new();
         public StatusRowViewModel Avatars { get; } = new();
+        public StatusRowViewModel Exports { get; } = new();
         public StatusRowViewModel Blender { get; } = new();
         public StatusRowViewModel Unity { get; } = new();
         public ObservableCollection<UnityProjectRowViewModel> Projects { get; } = new();
@@ -115,6 +120,7 @@ namespace VRMR.App.ViewModels
         public bool CanMoveFolders => !IsPortable;
         public bool RecordingsMoved => CanMoveFolders && RecordingsFolder != "Recordings";
         public bool AvatarsMoved => CanMoveFolders && AvatarFolder != "Avatars";
+        public bool ExportsMoved => CanMoveFolders && ExportsFolder != "Exports";
         public bool HasBlenderPath => !string.IsNullOrEmpty(BlenderPath);
 
         /// <summary>Asks the view for a folder: the picker's title and the folder to start in. Null when cancelled.</summary>
@@ -147,6 +153,22 @@ namespace VRMR.App.ViewModels
                 _host.SettingsStore.Update(nameof(Settings.AvatarLibraryDir),
                     s => s.AvatarLibraryDir = LibraryPath(_host, dir));
                 _host.Status.Info($"The avatar library is now {dir}. Avatars in the old folder stay where they are.");
+            }
+
+            Sync();
+        }
+
+        partial void OnExportsFolderChanged(string value)
+        {
+            if (_syncing) return;
+            string dir = null;
+            string problem = PortableProblem(_host) ?? CheckLibraryFolder(_host, value, out dir);
+            if (problem != null) _host.Status.Notify(problem, StatusKind.Error);
+            else if (LibraryPath(_host, dir) != _host.Settings.ExportsPath)
+            {
+                _host.SettingsStore.Update(nameof(Settings.ExportsDir),
+                    s => s.ExportsDir = LibraryPath(_host, dir));
+                _host.Status.Info($"Exports are now kept in {dir}. Existing exports in the old folder stay where they are.");
             }
 
             Sync();
@@ -198,7 +220,7 @@ namespace VRMR.App.ViewModels
         {
             string problem = CheckFolder(folder, out root);
             if (problem != null) return problem;
-            foreach (string path in new[] { settings.RecordingsPath, settings.AvatarLibraryPath })
+            foreach (string path in new[] { settings.RecordingsPath, settings.AvatarLibraryPath, settings.ExportsPath })
             {
                 if (Path.IsPathFullyQualified(path)) continue;
                 problem = CheckFolder(Path.Combine(root, path), out _);
@@ -230,7 +252,7 @@ namespace VRMR.App.ViewModels
         static string PortableProblem(AppHost host)
         {
             return host.Options.DataDir != null
-                ? "In portable mode takes and avatars stay inside the data folder the app was started with."
+                ? "In portable mode takes, avatars and exports stay inside the data folder the app was started with."
                 : null;
         }
 
@@ -274,6 +296,14 @@ namespace VRMR.App.ViewModels
         }
 
         [RelayCommand]
+        async Task BrowseExports()
+        {
+            if (PickFolder == null || IsPortable) return;
+            string dir = await PickFolder("Exports folder", _host.Settings.ExportsDir);
+            if (dir != null) ExportsFolder = dir;
+        }
+
+        [RelayCommand]
         void ResetRecordings()
         {
             RecordingsFolder = "Recordings";
@@ -286,6 +316,12 @@ namespace VRMR.App.ViewModels
         }
 
         [RelayCommand]
+        void ResetExports()
+        {
+            ExportsFolder = "Exports";
+        }
+
+        [RelayCommand]
         void OpenRecordings()
         {
             _host.Library.OpenFolder();
@@ -295,6 +331,23 @@ namespace VRMR.App.ViewModels
         void OpenAvatars()
         {
             _host.AvatarService.OpenFolder();
+        }
+
+        [RelayCommand]
+        void OpenExports()
+        {
+            string dir = _host.Settings.ExportsDir;
+            try
+            {
+                Directory.CreateDirectory(dir);
+                FileActions.OpenFolder(dir);
+            }
+            catch (Exception ex)
+            {
+                _host.Status.Notify(
+                    $"The exports folder could not be created: {ex.Message}. Pick another folder under Settings → Folders.",
+                    StatusKind.Error);
+            }
         }
 
         // ------------------------------------------------------------------------------------------ Blender
@@ -362,7 +415,7 @@ namespace VRMR.App.ViewModels
         void OnSettingChanged(string what)
         {
             if (what == nameof(Settings.RecordingsDir) || what == nameof(Settings.AvatarLibraryDir) ||
-                what == nameof(Settings.BlenderPath) || what == "") Sync();
+                what == nameof(Settings.ExportsDir) || what == nameof(Settings.BlenderPath) || what == "") Sync();
             if (what == nameof(Settings.UnityProjects) || what == "") RefreshProjects();
         }
 
@@ -375,6 +428,7 @@ namespace VRMR.App.ViewModels
                 ProjectFolder = _host.Settings.ProjectFolder;
                 RecordingsFolder = _host.Settings.RecordingsPath;
                 AvatarFolder = _host.Settings.AvatarLibraryPath;
+                ExportsFolder = _host.Settings.ExportsPath;
                 BlenderPath = _host.Settings.BlenderPath ?? "";
             }
             finally { _syncing = false; }
@@ -385,6 +439,7 @@ namespace VRMR.App.ViewModels
             var env = _host.Environment;
             Recordings.Set(env.Item(EnvironmentProbe.RecordingsFolder));
             Avatars.Set(env.Item(EnvironmentProbe.AvatarsFolder));
+            Exports.Set(env.Item(EnvironmentProbe.ExportsFolder));
             var blender = env.Item(EnvironmentProbe.Blender);
             Blender.Set(blender);
             BlenderInUse = blender?.Path ?? "";

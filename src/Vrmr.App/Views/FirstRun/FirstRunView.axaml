@@ -55,7 +55,7 @@
           <!-- 2: where takes are kept -->
           <StackPanel IsVisible="{Binding ShowsFolder}">
             <TextBlock Classes="note"
-                       Text="New projects use Recordings and Avatars subfolders. Change individual folders under Settings → Folders." />
+                       Text="New projects use Recordings, Avatars and Exports subfolders. Change individual folders under Settings → Folders." />
             <Border Classes="card" Margin="{DynamicResource SettingsBlockGap}">
               <Grid ColumnDefinitions="Auto,*">
                 <c:Icon Data="{DynamicResource Icon.Folder}" Foreground="{DynamicResource TextSecondaryBrush}"
@@ -79,6 +79,9 @@
             </Panel>
             <Panel IsVisible="{Binding AvatarsState.NeedsAttention}">
               <s:StatusRow DataContext="{Binding AvatarsState}" />
+            </Panel>
+            <Panel IsVisible="{Binding ExportsState.NeedsAttention}">
+              <s:StatusRow DataContext="{Binding ExportsState}" />
             </Panel>
           </StackPanel>
 

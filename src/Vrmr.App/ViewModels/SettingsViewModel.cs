@@ -24,7 +24,7 @@ namespace VRMR.App.ViewModels
         {
             "What the app listens to. Each source shows what it finds right now, and what to do when it finds nothing.",
             "What starts and stops a recording, and what is saved along with it.",
-            "Where your takes and avatars are kept, and the programs your exports go to.",
+            "Where your takes, avatars and exports are kept, and the programs you export to.",
             "The base models your takes are solved onto. The avatar you wear in VRChat is matched to one by a linked avatar id, by its name, or by its eye height.",
             "Used by every take that has no calibration settings of its own.",
             "How the window looks, and what the 3D view shows of the avatar.",

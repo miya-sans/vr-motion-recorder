@@ -168,6 +168,7 @@ namespace VRMR.App.Tests
                 Assert.Equal(project, guide.ProjectFolder);
                 Assert.Equal("Recordings", guide.RecordingsState.Title);
                 Assert.Equal("Avatar library", guide.AvatarsState.Title);
+                Assert.Equal("Exports", guide.ExportsState.Title);
             }
         }
 

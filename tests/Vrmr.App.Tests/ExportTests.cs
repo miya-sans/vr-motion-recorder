@@ -212,11 +212,11 @@ namespace VRMR.App.Tests
         // ------------------------------------------------------------------------------------------ folders
 
         [Fact]
-        public void TheExportFolderFallsBackFromChosenToUnityToRecordings()
+        public void TheExportFolderFallsBackFromChosenToUnityToProjectExports()
         {
             using var rig = new Rig();
             var folders = rig.Export.Folders;
-            Assert.Equal(Path.Combine(rig.Settings.RecordingsDir, "Exports"), folders.ExportDir);
+            Assert.Equal(rig.Settings.ExportsDir, folders.ExportDir);
             Assert.Null(folders.UnityExportDir);
             Assert.False(folders.IsInUnityAssets(folders.ExportDir));
             Assert.Equal("Exports", folders.Summary);
@@ -425,6 +425,10 @@ namespace VRMR.App.Tests
             Assert.Equal(rig.Export.Folders.UnityExportDir, vm.FolderText);
             Assert.Equal("Unity project", vm.FolderSummary);
 
+            vm.UseProjectExportsCommand.Execute(null);
+            Assert.Equal(rig.Settings.ExportsDir, vm.FolderText);
+            Assert.Equal("Exports", vm.FolderSummary);
+
             // a path typed but not confirmed is checked by Export too
             rig.Host.Session.Show(EmptyTake());
             vm.FolderText = "still not a path";
@@ -485,13 +489,15 @@ namespace VRMR.App.Tests
         // ------------------------------------------------------------------------------------------ real takes
 
         /// <summary>Opens the smallest take copy (changed by <paramref name="prepare" /> in memory only) and waits for its solve.</summary>
-        static async Task<Recording> OpenSmallestTake(AppHost host, ManualDispatcher ui, Action<Recording> prepare = null)
+        static async Task<Recording> OpenSmallestTake(AppHost host, ManualDispatcher ui,
+            Action<Recording> prepare = null)
         {
             var take = RecordingIO.Load(PrivateData.Takes()[0]);
             prepare?.Invoke(take);
             host.Session.Show(take);
             Assert.True(
-                await ui.WaitForAsync(() => host.Session.Solve == SolveState.Done || host.Session.Solve == SolveState.Failed,
+                await ui.WaitForAsync(
+                    () => host.Session.Solve == SolveState.Done || host.Session.Solve == SolveState.Failed,
                     120000), "the solve did not end");
             Assert.True(host.Session.ClipIsCurrent, "the take did not solve: " + host.Session.SolveError);
             return take;

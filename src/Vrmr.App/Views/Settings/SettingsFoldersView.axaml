@@ -20,10 +20,10 @@
   <StackPanel>
     <Border Classes="card" IsVisible="{Binding IsPortable}" Margin="{DynamicResource SettingsBlockGap}">
       <TextBlock Classes="fact"
-                 Text="Portable mode: takes and avatars stay inside the data folder the app was started with, so these two folders cannot be moved." />
+                 Text="Portable mode: takes, avatars and exports stay inside the data folder the app was started with, so these folders cannot be moved." />
     </Border>
 
-    <c:Section Header="Takes and avatars" StateKey="settings.folders.work">
+    <c:Section Header="Project" StateKey="settings.folders.work">
       <StackPanel>
         <c:FieldRow Label="Project folder">
           <Grid ColumnDefinitions="*,Auto">
@@ -32,7 +32,7 @@
                     IsVisible="{Binding CanMoveFolders}" Margin="{DynamicResource GapLeft}" />
           </Grid>
         </c:FieldRow>
-        <TextBlock Classes="note" Text="Library folders can be relative to the project or absolute paths." />
+        <TextBlock Classes="note" Text="Project folders can be relative to the project or absolute paths." />
         <c:FieldRow Label="Recordings folder" CanReset="{Binding RecordingsMoved}"
                     ResetCommand="{Binding ResetRecordingsCommand}"
                     ToolTip.Tip="Where new takes are saved, and where the library looks for takes. Takes already recorded stay in the old folder until you move them yourself.">
@@ -62,6 +62,21 @@
         </c:FieldRow>
         <Panel IsVisible="{Binding Avatars.NeedsAttention}" Margin="{DynamicResource GapRow}">
           <s:StatusRow DataContext="{Binding Avatars}" />
+        </Panel>
+
+        <c:FieldRow Label="Exports folder" CanReset="{Binding ExportsMoved}"
+                    ResetCommand="{Binding ResetExportsCommand}"
+                    ToolTip.Tip="Default folder for exported takes when no Unity project or custom export folder is chosen.">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBox Text="{Binding ExportsFolder, UpdateSourceTrigger=LostFocus}" IsReadOnly="{Binding IsPortable}" />
+            <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseExportsCommand}"
+                    IsVisible="{Binding CanMoveFolders}" Margin="{DynamicResource GapLeft}" />
+            <c:IconButton Grid.Column="2" Icon="{DynamicResource Icon.Folder}" Command="{Binding OpenExportsCommand}"
+                          ToolTip.Tip="Open the exports folder" Margin="{DynamicResource GapLeftSmall}" />
+          </Grid>
+        </c:FieldRow>
+        <Panel IsVisible="{Binding Exports.NeedsAttention}" Margin="{DynamicResource GapRow}">
+          <s:StatusRow DataContext="{Binding Exports}" />
         </Panel>
       </StackPanel>
     </c:Section>

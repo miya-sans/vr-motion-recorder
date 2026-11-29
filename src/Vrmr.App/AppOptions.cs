@@ -111,5 +111,10 @@ namespace VRMR.App
             o.NoCapture |= o.BenchmarkTake != null;
             return o;
         }
+
+        internal static AppOptions ForPaths(AppPaths paths, bool noCapture = true)
+        {
+            return new AppOptions { _paths = paths, NoCapture = noCapture };
+        }
     }
 }

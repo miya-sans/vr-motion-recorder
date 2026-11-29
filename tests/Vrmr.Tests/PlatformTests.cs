@@ -340,8 +340,9 @@ namespace VRMR.Tests
                 Assert.Equal(ProbeState.Missing, r[EnvironmentProbe.Blender].State);
                 Assert.Equal(ProbeState.Missing, r[EnvironmentProbe.Unity].State);
                 Assert.Equal(ProbeState.Ok, r[EnvironmentProbe.RecordingsFolder].State); // can be created
+                Assert.Equal(ProbeState.Ok, r[EnvironmentProbe.ExportsFolder].State);
                 Assert.False(r.CanRecord);
-                Assert.Equal(9, r.Items.Count);
+                Assert.Equal(10, r.Items.Count);
                 foreach (var item in r.Items)
                 {
                     Assert.False(string.IsNullOrWhiteSpace(item.Summary), item.Id);

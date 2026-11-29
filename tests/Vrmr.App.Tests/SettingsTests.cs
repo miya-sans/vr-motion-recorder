@@ -198,14 +198,20 @@ namespace VRMR.App.Tests
                 Assert.True(folders.IsPortable);
                 Assert.False(folders.CanMoveFolders);
                 Assert.False(folders.RecordingsMoved);
-                string takes = host.Settings.RecordingsDir, avatars = host.Settings.AvatarLibraryDir;
+                Assert.False(folders.ExportsMoved);
+                string takes = host.Settings.RecordingsDir,
+                    avatars = host.Settings.AvatarLibraryDir,
+                    exports = host.Settings.ExportsDir;
 
                 folders.RecordingsFolder = Path.Combine(data.Root, "elsewhere");
                 folders.AvatarFolder = Path.Combine(data.Root, "elsewhere");
+                folders.ExportsFolder = Path.Combine(data.Root, "elsewhere");
                 Assert.Equal(takes, host.Settings.RecordingsDir);
                 Assert.Equal(avatars, host.Settings.AvatarLibraryDir);
+                Assert.Equal(exports, host.Settings.ExportsDir);
                 Assert.Equal(takes, folders.RecordingsFolder); // the field shows the folder in use again
                 Assert.Equal(avatars, folders.AvatarFolder);
+                Assert.Equal(exports, folders.ExportsFolder);
                 Assert.False(Directory.Exists(Path.Combine(data.Root, "elsewhere")));
                 Assert.Equal(StatusKind.Error, host.Status.Kind);
                 Assert.Contains("portable", host.Status.Message, StringComparison.OrdinalIgnoreCase);
@@ -246,15 +252,72 @@ namespace VRMR.App.Tests
             File.WriteAllText(unavailable, "");
             settings.RecordingsPath = "Recordings";
             settings.AvatarLibraryPath = Path.Combine(unavailable, "Avatars");
+            settings.ExportsPath = Path.Combine(unavailable, "Exports");
             string previous = settings.ProjectFolder;
             Assert.Null(SettingsFoldersViewModel.CheckProjectFolder(settings, root, out string resolved));
             Assert.Equal(root, resolved);
             Assert.True(Directory.Exists(Path.Combine(root, "Recordings")));
             Assert.False(Directory.Exists(settings.AvatarLibraryPath));
+            Assert.False(Directory.Exists(settings.ExportsPath));
             settings.AvatarLibraryPath = "Blocked";
             File.WriteAllText(Path.Combine(root, "Blocked"), "");
             Assert.NotNull(SettingsFoldersViewModel.CheckProjectFolder(settings, root, out _));
             Assert.Equal(previous, settings.ProjectFolder);
+
+            settings.AvatarLibraryPath = "Avatars";
+            settings.ExportsPath = "BlockedExports";
+            File.WriteAllText(Path.Combine(root, "BlockedExports"), "");
+            Assert.NotNull(SettingsFoldersViewModel.CheckProjectFolder(settings, root, out _));
+            Assert.Equal(previous, settings.ProjectFolder);
+        }
+
+        [Fact]
+        public void ExportsFolderCanBeMovedRelativeOrAbsoluteAndReset()
+        {
+            using var data = new ScratchData();
+            string appData = Path.Combine(data.Root, "UserAppData");
+            string docs = Path.Combine(data.Root, "Project");
+            var options = AppOptions.ForPaths(AppPaths.ForFolders(appData, docs,
+                new SandboxMachine(Path.Combine(data.Root, "Machine"))));
+            var ui = new ManualDispatcher();
+            using var host = new AppHost(options, ui, null);
+            var folders = new SettingsViewModel(host).Folders;
+
+            Assert.False(folders.IsPortable);
+            Assert.True(folders.CanMoveFolders);
+            Assert.False(folders.ExportsMoved);
+            Assert.Equal("Exports", folders.ExportsFolder);
+            Assert.Equal(Path.Combine(docs, "Exports"), host.Export.Folders.ExportDir);
+
+            // relative subfolder under the project
+            string customSub = Path.Combine(docs, "Out");
+            folders.ExportsFolder = customSub;
+            Assert.Equal("Out", host.Settings.ExportsPath);
+            Assert.Equal("Out", folders.ExportsFolder);
+            Assert.True(folders.ExportsMoved);
+            Assert.Equal(customSub, host.Export.Folders.ExportDir);
+
+            // outside the project: stored as an absolute path
+            string outside = Path.Combine(data.Root, "OutsideExports");
+            folders.ExportsFolder = outside;
+            Assert.Equal(outside, host.Settings.ExportsPath);
+            Assert.Equal(outside, folders.ExportsFolder);
+            Assert.True(folders.ExportsMoved);
+            Assert.Equal(outside, host.Export.Folders.ExportDir);
+
+            // invalid entry restores the current value
+            string blocked = Path.Combine(data.Root, "BlockedFile");
+            File.WriteAllText(blocked, "");
+            folders.ExportsFolder = blocked;
+            Assert.Equal(StatusKind.Error, host.Status.Kind);
+            Assert.Equal(outside, folders.ExportsFolder);
+
+            // reset restores the project-relative "Exports"
+            folders.ResetExportsCommand.Execute(null);
+            Assert.Equal("Exports", host.Settings.ExportsPath);
+            Assert.Equal("Exports", folders.ExportsFolder);
+            Assert.False(folders.ExportsMoved);
+            Assert.Equal(Path.Combine(docs, "Exports"), host.Export.Folders.ExportDir);
         }
 
         [Fact]

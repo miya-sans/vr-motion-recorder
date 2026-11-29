@@ -44,6 +44,7 @@ namespace VRMR.Tests
             var settings = Settings.Load(paths);
             Assert.Equal(Path.Combine(paths.DocumentsDir, "Recordings"), settings.RecordingsDir);
             Assert.Equal(Path.Combine(paths.DocumentsDir, "Avatars"), settings.AvatarLibraryDir);
+            Assert.Equal(Path.Combine(paths.DocumentsDir, "Exports"), settings.ExportsDir);
         }
 
         [Fact]
@@ -54,7 +55,8 @@ namespace VRMR.Tests
             var settings = new Settings(paths)
             {
                 RecordingsPath = "Recordings",
-                AvatarLibraryPath = Path.Combine(tmp.Path, "ExternalAvatars")
+                AvatarLibraryPath = Path.Combine(tmp.Path, "ExternalAvatars"),
+                ExportsPath = "Exports"
             };
             settings.Save();
             var loaded = Settings.Load(paths);
@@ -62,6 +64,7 @@ namespace VRMR.Tests
             loaded.ProjectFolder = Path.Combine(tmp.Path, "NewProject");
             Assert.Equal(Path.Combine(loaded.ProjectFolder, "Recordings"), loaded.RecordingsDir);
             Assert.Equal(avatars, loaded.AvatarLibraryDir);
+            Assert.Equal(Path.Combine(loaded.ProjectFolder, "Exports"), loaded.ExportsDir);
         }
 
         [Fact]
@@ -106,6 +109,7 @@ namespace VRMR.Tests
                 Assert.Equal(0, s.LoadedSchema);
                 Assert.Equal(p.RecordingsDir, s.RecordingsDir);
                 Assert.Equal(p.AvatarLibraryDir, s.AvatarLibraryDir);
+                Assert.Equal(p.ExportsDir, s.ExportsDir);
                 Assert.Equal("", s.FaceMeshPath);
                 Assert.Equal("", s.BlenderPath);
                 Assert.Empty(s.UnityProjects);
@@ -164,10 +168,14 @@ namespace VRMR.Tests
                 Assert.Equal(s.ProjectFolder, d.GetStr("projectFolder"));
                 Assert.Equal(s.RecordingsPath, d.GetStr("recordingsDir"));
                 Assert.Equal(s.AvatarLibraryPath, d.GetStr("avatarLibraryDir"));
+                Assert.Equal(s.ExportsPath, d.GetStr("exportsDir"));
 
                 s.RecordingsDir = Path.Combine(tmp.Path, "Elsewhere");
+                s.ExportsDir = Path.Combine(tmp.Path, "ExportsElsewhere");
                 s.Save();
-                Assert.Equal(s.RecordingsDir, Settings.Load(p).RecordingsDir);
+                var reloaded = Settings.Load(p);
+                Assert.Equal(s.RecordingsDir, reloaded.RecordingsDir);
+                Assert.Equal(s.ExportsDir, reloaded.ExportsDir);
             }
         }
 

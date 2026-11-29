@@ -160,7 +160,11 @@ namespace VRMR.App.ViewModels
 
                 foreach (var choice in _choices) choice.Refresh();
                 int all = _export.CountOn(), more = _export.CountOn(ExportGroup.More);
-                FormatsSummary = all == 0 ? "none chosen" : all == 1 ? "1 format" : all + " formats";
+                FormatsSummary = all == 0
+                    ? "none chosen"
+                    : all == 1
+                        ? "1 format"
+                        : all + " formats";
                 FormatsTone = all == 0 ? Tone.Warning : Tone.Neutral;
                 MoreSummary = more == 0 ? "" : more + " on";
 
@@ -251,6 +255,12 @@ namespace VRMR.App.ViewModels
         {
             string folder = _export.Folders.UnityExportDir;
             if (folder != null) SetFolder(folder);
+        }
+
+        [RelayCommand]
+        void UseProjectExports()
+        {
+            SetFolder(_host.Settings.ExportsDir);
         }
 
         [RelayCommand]

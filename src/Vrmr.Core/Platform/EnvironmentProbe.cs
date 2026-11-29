@@ -71,6 +71,9 @@ namespace VRMR
         /// <summary>The user's own Blender path ("" = none).</summary>
         public string BlenderPath = "";
 
+        /// <summary>The exports folder in use (null = the default).</summary>
+        public string ExportsDir;
+
         /// <summary>The takes folder in use (null = the default).</summary>
         public string RecordingsDir;
 
@@ -158,6 +161,7 @@ namespace VRMR
             Unity = "unity",
             RecordingsFolder = "folder.recordings",
             AvatarsFolder = "folder.avatars",
+            ExportsFolder = "folder.exports",
             AppDataFolder = "folder.appdata";
 
         const string OscHint =
@@ -186,6 +190,9 @@ namespace VRMR
                     string.IsNullOrEmpty(options.AvatarLibraryDir)
                         ? paths.AvatarLibraryDir
                         : options.AvatarLibraryDir)));
+            Guard(report, ExportsFolder, "Exports folder",
+                () => report.Add(Folder(ExportsFolder, "Exports folder", "Exports are", "Exports will be",
+                    string.IsNullOrEmpty(options.ExportsDir) ? paths.ExportsDir : options.ExportsDir)));
             Guard(report, AppDataFolder, "Settings folder",
                 () => report.Add(Folder(AppDataFolder, "Settings folder", "Settings and calibrations are",
                     "Settings and calibrations will be", paths.AppDataDir)));

@@ -5,8 +5,8 @@ using System.Linq;
 namespace VRMR.App.Services
 {
     /// <summary>
-    ///     Where exports go: the folder chosen, else the linked Unity project's Assets\VRMotionRecorder, else Exports in
-    ///     the recordings folder; with a folder per take inside it unless that is switched off.
+    ///     Where exports go: the folder chosen, else the linked Unity project's Assets\VRMotionRecorder, else the
+    ///     project's exports folder; with a folder per take inside it unless that is switched off.
     /// </summary>
     public sealed class ExportFolders
     {
@@ -32,10 +32,10 @@ namespace VRMR.App.Services
             }
         }
 
-        /// <summary>The export folder: the one chosen, else the linked Unity project's, else Exports in the recordings folder.</summary>
+        /// <summary>The export folder: the one chosen, else the linked Unity project's, else the project's exports folder.</summary>
         public string ExportDir => !string.IsNullOrWhiteSpace(S.LastExportDir)
             ? S.LastExportDir
-            : UnityExportDir ?? Path.Combine(S.RecordingsDir, "Exports");
+            : UnityExportDir ?? S.ExportsDir;
 
         /// <summary>Each take's files go into a folder named after the take inside the export folder.</summary>
         public bool TakeFolders

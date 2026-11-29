@@ -88,6 +88,7 @@ namespace VRMR.App.Tests
             string root = Path.GetFullPath(tmp.Root);
             Assert.StartsWith(root, host.Settings.RecordingsDir, StringComparison.OrdinalIgnoreCase);
             Assert.StartsWith(root, host.Settings.AvatarLibraryDir, StringComparison.OrdinalIgnoreCase);
+            Assert.StartsWith(root, host.Settings.ExportsDir, StringComparison.OrdinalIgnoreCase);
             Assert.StartsWith(root, Settings.AppDataDir, StringComparison.OrdinalIgnoreCase);
             Assert.False(host.CaptureOn);
             // no source was started

@@ -71,7 +71,8 @@ namespace VRMR.App.Services
         static bool Affects(string what)
         {
             return what == "" || what == nameof(Settings.BlenderPath) || what == nameof(Settings.RecordingsDir) ||
-                   what == nameof(Settings.AvatarLibraryDir) || what == nameof(Settings.UnityProjects);
+                   what == nameof(Settings.AvatarLibraryDir) || what == nameof(Settings.ExportsDir) ||
+                   what == nameof(Settings.UnityProjects);
         }
     }
 }

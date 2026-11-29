@@ -62,7 +62,8 @@ namespace VRMR.App.ViewModels
             host.AvatarService.Changed += ShowAvatars;
             host.SettingsStore.Changed += what =>
             {
-                if (what == nameof(Settings.RecordingsDir) || what == "") ShowFolder();
+                if (what == nameof(Settings.RecordingsDir) || what == nameof(Settings.AvatarLibraryDir) ||
+                    what == nameof(Settings.ExportsDir) || what == "") ShowFolder();
             };
             ShowFound();
             ShowFolder();
@@ -77,6 +78,9 @@ namespace VRMR.App.ViewModels
 
         /// <summary>The avatar library status.</summary>
         public StatusRowViewModel AvatarsState { get; } = new() { Title = "Avatar library" };
+
+        /// <summary>The exports folder status.</summary>
+        public StatusRowViewModel ExportsState { get; } = new() { Title = "Exports" };
 
         public bool ShowsFound => Step == 0;
         public bool ShowsFolder => Step == 1;
@@ -170,6 +174,7 @@ namespace VRMR.App.ViewModels
             foreach (var row in Found) row.Set(env.Item(row.Id));
             RecordingsState.Set(env.Item(EnvironmentProbe.RecordingsFolder));
             AvatarsState.Set(env.Item(EnvironmentProbe.AvatarsFolder));
+            ExportsState.Set(env.Item(EnvironmentProbe.ExportsFolder));
             var report = env.Report;
             FoundNeedsAttention = report != null && !report.CanRecord;
             FoundSummary = report == null ? "Looking at this computer…"

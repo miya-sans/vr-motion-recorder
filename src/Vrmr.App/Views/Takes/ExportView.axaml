@@ -34,6 +34,8 @@
                        IsVisible="{Binding FolderError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space2}" Margin="{DynamicResource GapRow}">
               <Button Content="Browse…" Command="{Binding BrowseCommand}" ToolTip.Tip="Pick the export folder" />
+              <Button Content="Project Exports" Command="{Binding UseProjectExportsCommand}"
+                      ToolTip.Tip="Export into the project's Exports folder (Settings → Folders)." />
               <Button Content="Unity project" Command="{Binding UseUnityProjectCommand}"
                       IsVisible="{Binding HasUnityProject}"
                       ToolTip.Tip="Export into Assets\VRMotionRecorder of the linked Unity project. The VR Motion Bridge there sets the model FBX up as your base model's Humanoid and writes a Humanoid clip that plays on any Humanoid avatar." />

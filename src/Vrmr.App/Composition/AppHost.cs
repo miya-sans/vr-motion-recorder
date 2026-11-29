@@ -27,9 +27,10 @@ namespace VRMR.App.Composition
             if (paths.DataRoot != null)
             {
                 Settings.ProjectFolder = paths.DocumentsDir;
-                // portable mode: the takes and the avatar library always sit under the data folder
+                // portable mode: takes, avatars and exports always sit under the data folder
                 Settings.RecordingsDir = paths.RecordingsDir;
                 Settings.AvatarLibraryDir = paths.AvatarLibraryDir;
+                Settings.ExportsDir = paths.ExportsDir;
             }
 
             try { Directory.CreateDirectory(Settings.RecordingsDir); }

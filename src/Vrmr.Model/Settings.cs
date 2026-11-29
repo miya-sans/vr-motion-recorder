@@ -53,6 +53,10 @@ namespace VRMR
         public bool ExportFbxArmature, ExportTakeFolders = true;
 
         public int ExportFps = 60;
+
+        /// <summary>The exports location relative to the project, or an absolute path.</summary>
+        public string ExportsPath = "Exports";
+
         public float EyeYawRange = 30f, EyePitchRange = 20f;
 
         /// <summary>
@@ -135,6 +139,13 @@ namespace VRMR
             set => AvatarLibraryPath = value;
         }
 
+        /// <summary>The resolved exports folder.</summary>
+        public string ExportsDir
+        {
+            get => ResolveFolder(ExportsPath);
+            set => ExportsPath = value;
+        }
+
         /// <summary>The resolved recordings folder.</summary>
         public string RecordingsDir
         {
@@ -184,12 +195,15 @@ namespace VRMR
             ProjectFolder = NonEmpty(d.GetStr("projectFolder"), ProjectFolder);
             RecordingsPath = NonEmpty(d.GetStr("recordingsDir"), d.ContainsKey("projectFolder") ? RecordingsPath : ".");
             AvatarLibraryPath = NonEmpty(d.GetStr("avatarLibraryDir"), AvatarLibraryPath);
+            ExportsPath = NonEmpty(d.GetStr("exportsDir"), ExportsPath);
             if (!d.ContainsKey("projectFolder"))
             {
                 if (!string.IsNullOrWhiteSpace(d.GetStr("recordingsDir")))
                     RecordingsPath = Path.GetFullPath(RecordingsPath);
                 if (!string.IsNullOrWhiteSpace(d.GetStr("avatarLibraryDir")))
                     AvatarLibraryPath = Path.GetFullPath(AvatarLibraryPath);
+                if (!string.IsNullOrWhiteSpace(d.GetStr("exportsDir")))
+                    ExportsPath = Path.GetFullPath(ExportsPath);
             }
             UnityProjects = ToStrList(d.GetList("unityProjects")) ?? UnityProjects;
             var map = d.GetObj("avatarModelMap");
@@ -287,6 +301,7 @@ namespace VRMR
             d["projectFolder"] = ProjectFolder;
             d["recordingsDir"] = RecordingsPath;
             d["avatarLibraryDir"] = AvatarLibraryPath;
+            d["exportsDir"] = ExportsPath;
             d["unityProjects"] = new List<object>(UnityProjects);
             var map = new Dictionary<string, object>();
             foreach (var kv in AvatarModelMap) map[kv.Key] = kv.Value;
@@ -364,7 +379,7 @@ namespace VRMR
             return new ProbeOptions
             {
                 BlenderPath = BlenderPath ?? "", RecordingsDir = RecordingsDir, AvatarLibraryDir = AvatarLibraryDir,
-                UnityProjects = new List<string>(UnityProjects)
+                ExportsDir = ExportsDir, UnityProjects = new List<string>(UnityProjects)
             };
         }
     }
