@@ -27,7 +27,7 @@ The open avatar-selection and calibration work is described in the [Record desig
 - [ ] Add a button to recenter calibration before recording.
 - [ ] Let users name a take before recording, with optional placeholders for the date and avatar name.
 - [ ] Check VRChat settings reads in the recorder, calibration watcher and tracking rig when integrations are disabled.
-- [ ] Verify SteamVR connection, device roles, play area, base stations, controller/finger input and reconnection after a restart.
+- [ ] Verify SteamVR connection, device roles, play area, base stations, controller/finger input and reconnection after a restart. [SteamVR-only Live checklist](validation.md#check-steamvr-only-live-transitions)
 - [ ] With VRChat closed, record a performance including a tracker dropout, reopen it and export it. Measure preview CPU cost and check for lost samples.
 
 ## Scene editing
@@ -36,7 +36,6 @@ The [Scene workspace design](tab-ui-design.md#scene-workspace) tracks the deskto
 
 ## Export and import
 
-- [ ] Add an export folder setting to the project settings.
 - [ ] Verify imports from the current build in Blender and Unity against the preview, including scene exports from the engine. Earlier measurements are in the [export guide](../export-and-pipeline.md).
 - [ ] Verify the experimental app-written Humanoid clip on the recorded avatar and a second avatar against Generic FBX, Humanoid FBX and Unity's own clip. [Export design](tab-ui-design.md#export)
 - [ ] Measure compound-pose body rotation error in the Humanoid converter. Earlier experiments found 0.014° mean error at half muscle range and 0.12° at full range. Unity muscle space cannot express every solved pose, so use Generic playback as the exact-pose reference.

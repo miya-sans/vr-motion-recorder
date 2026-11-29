@@ -6,7 +6,7 @@ Record a performance with SteamVR, review and edit the take, then export it for 
 
 1. **Record.** Start SteamVR, open the app and check that your devices appear. In Takes, click **Live** above the library to show the current device poses. Start recording with **Record** in the transport or **F9**, perform a short movement, then press again to stop. The recorder writes the take to disk as you move.
 2. **Review.** Open the take from the library: the body is solved from the raw data and shown on your avatar. Scrub, trim with **I** and **O**, cut with **Del**. Change the calibration, the avatar or a setting, and the take solves again.
-3. **Export.** Choose a folder and the formats: an FBX with your avatar, an armature-only FBX, Unity `.anim` clips.
+3. **Export.** Choose a folder and the formats: an FBX with your avatar, an armature-only FBX, Unity `.anim` clips. **Project Exports** selects the folder configured in Settings. [Export destinations](export-and-pipeline.md#where-exports-go)
 4. **Open it in Blender or Unity.**
 
    - In Blender, open the exported FBX directly or use **Import VRMR Scene** with the [Blender add-on](../integrations/blender/README.md#install).
@@ -47,7 +47,7 @@ Close any running instance that uses the same data folder before starting the be
 
 With SteamVR running, click **Live** above the take library to show what the devices do right now instead of a take: the headset, controllers and trackers with drop lines to the floor, each base station with its field of view, and the play area. Each device is drawn with its own SteamVR model, read from the SteamVR install, with its X, Y and Z axes on controllers and trackers; a take shows the models of the devices it recorded. A device that loses tracking stays at its last position, faded, as a simple shape. The device list shows each device's role, model, battery and tracking state. Click a take in the library to leave Live and review it; click **Live** again to return to the live view. Recording also switches to Live.
 
-In Live, the transport contains **Record**, its countdown selector, **Calibrate**, a calibration selector and the age in minutes of the last successful calibration. Choose **Sync with VRChat** to use detected VRChat calibrations, or choose a 1-, 3- or 5-second countdown and press **Calibrate** to capture the current SteamVR poses manually. See [calibration.md](calibration.md) for details.
+In Live, choose **Sync with VRChat** to use detected VRChat calibrations. The watcher status appears beside the last calibration age, and **Calibrate** is disabled. To capture the current SteamVR poses manually, choose a 1-, 3- or 5-second countdown and press **Calibrate**. [Calibration quick guide](calibration.md#quick-guide)
 
 During take review, the timecode and frame number appear above the timeline. Use the timeline button in the transport area (**Ctrl+3**) to hide or show it, and drag its divider to resize it; reopening it restores its previous height. The library and inspector can also be hidden or shown (**Ctrl+1** and **Ctrl+2**).
 
@@ -77,7 +77,7 @@ Because a take keeps the raw data, all of this can be changed after recording, a
 
 - the calibration and every calibration setting (see [calibration.md](calibration.md));
 - the avatar the take is solved onto (see [avatars.md](avatars.md));
-- tracker roles, which trackers are used, and a hand rotation correction;
+- [tracker roles](calibration.md#assign-tracker-roles), which trackers are used, and a hand rotation correction;
 - the body source (the IK solve, or VRChat's own IK where the take has it), the finger source, locomotion, VRChat's jumps, tracking-loss repairs and smoothing;
 - the face sync offset, and where the take is placed in the world.
 

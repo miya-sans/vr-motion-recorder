@@ -15,7 +15,9 @@ Recorder ───┤                                                   ▼
 
 ## Where exports go
 
-Any folder you choose. Without a choice it is `Documents\VR Motion Recorder\Exports`, or the folder `Assets\VRMotionRecorder` of a linked Unity project, where the Unity package takes over. By default each take gets its own folder inside it, and every file name starts with the take's name.
+Set the project's **Exports folder** under **Settings → Folders**. It defaults to the `Exports` subfolder of the project folder. On the Export tab, choose **Project Exports** to use it, **Unity project** to use the linked project's `Assets\VRMotionRecorder` folder, or browse to another folder.
+
+The app remembers the last chosen destination. If you haven't chosen one, it uses `Assets\VRMotionRecorder` in the first valid linked Unity project, or the project's Exports folder if none is linked. By default each take gets its own subfolder and every file name starts with the take's name.
 
 Exports are written from the take **as placed** (see "Placing a take" below) and at the export frame rate (60 by default). Exporting opens nothing: you import the files yourself.
 

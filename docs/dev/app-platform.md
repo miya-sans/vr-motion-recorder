@@ -70,6 +70,11 @@ All in `Services/`, created by `AppHost`, none of them touches a control. Work t
 - `RecordingController` starts and stops recording from the UI, global hotkey, avatar parameter or in-world HUMR recorder.
 - `FaceReplayService` sends a playing take’s face parameters to VRChat when live sources are enabled.
 
+#### Live refresh paths
+
+- **Viewport and waiting overlay.** `LiveService.HasLiveMotion` reports an active SteamVR connection, recent VRChat poses, or a recording in progress. `TakesWorkspaceViewModel` checks once a second while Live is idle and switches to display-paced `FrameTick` callbacks when a source becomes active. `LivePresenter` refreshes the scene and its top-left status text, and the view-model updates the waiting overlay and view chips. A SteamVR connection clears the waiting overlay even before devices report poses. When the last live source goes quiet, the view refreshes once more before returning to the idle check. [Takes workspace](../../src/Vrmr.App/ViewModels/TakesWorkspaceViewModel.cs) · [Live presenter](../../src/Vrmr.App/Viewport/LivePresenter.cs)
+- **Top-bar source pills.** With capture enabled, `ShellViewModel` reads `SourceStatus` once a second and updates each pill and its details independently of viewport frames. Both refresh paths read the recorder’s SteamVR connection state. [Shell view-model](../../src/Vrmr.App/ViewModels/ShellViewModel.cs) · [Source status](../../src/Vrmr.App/Services/SourceStatus.cs)
+
 #### Rules the services keep
 
 - **Edits are copy-on-write.** `TakeSession.Edit(what, change)` applies the change to a copy of the `EditList` and swaps it in. A solve that is running never sees a half-made edit, and the UI thread never waits for a lock.
@@ -141,7 +146,7 @@ public sealed class AppPaths
 
     // the user's work
     public string DocumentsDir { get; }             // Documents\VR Motion Recorder
-    public string RecordingsDir { get; }            // default for Settings.RecordingsDir (= DocumentsDir)
+    public string RecordingsDir { get; }            // DocumentsDir, also the portable recordings folder
     public string AvatarLibraryDir { get; }         // default for Settings.AvatarLibraryDir (Avatars\)
     public string ScenesDir { get; }                // Scenes\
     public string ExportsDir { get; }               // Exports\
@@ -160,7 +165,7 @@ Normal runs keep existing settings and user data locations. Logs are stored in t
 
 With `isolated: true` (the default, and what `--data` uses) `Machine` is a `SandboxMachine` rooted at `<dir>\Machine`: VRChat's folder, SteamVR's path file, the registry and the process list are all empty unless a test puts something there. Nothing in the real profile is read or written, so a test launch cannot touch a user's takes, settings, VRChat or SteamVR. `isolated: false` keeps the app's files in the folder but looks at the real machine (a portable install).
 
-`Settings.RecordingsDir` and `Settings.AvatarLibraryDir` remain the folders actually used (the user can change them); `AppPaths` only supplies their defaults.
+New desktop projects default to `Recordings`, `Avatars` and `Exports` under `Settings.ProjectFolder`. The resolved locations are `Settings.RecordingsDir`, `Settings.AvatarLibraryDir` and `Settings.ExportsDir`. Portable mode uses the `AppPaths` locations above. The Export tab's destination can also be set separately. [Export destinations](../export-and-pipeline.md#where-exports-go)
 
 ### IMachine
 
@@ -245,11 +250,11 @@ public sealed class ProbeItem
 
 public sealed class ProbeOptions      // what the user has configured; Settings.ProbeOptions() fills it
 {
-    public string BlenderPath, RecordingsDir, AvatarLibraryDir;
+    public string BlenderPath, RecordingsDir, AvatarLibraryDir, ExportsDir;
     public List<string> UnityProjects;
 }
 // ids as constants: EnvironmentProbe.SteamVR, .VrChat, .VrChatOsc, .VrChatLog, .Blender, .Unity,
-// .RecordingsFolder, .AvatarsFolder, .AppDataFolder
+// .RecordingsFolder, .AvatarsFolder, .ExportsFolder, .AppDataFolder
 
 public sealed class EnvironmentReport
 {
@@ -277,6 +282,7 @@ public static class EnvironmentProbe
 - `unity` (optional). at least one Unity project was found (`Attention` when none has the bridge).
 - `folder.recordings` (required). the takes folder exists or can be created, and is writable.
 - `folder.avatars` (required). the same for the avatar library folder.
+- `folder.exports`. the project Exports folder exists or can be created, and is writable.
 - `folder.appdata` (required). the same for the settings folder.
 
 Writable is tested with a temporary file that Windows deletes when the handle closes; a folder that does not exist yet is judged by its nearest existing parent and is not created.
@@ -301,7 +307,7 @@ public sealed class Settings
 
 - Older files load as before; `SettingsMigrations` upgrades them step by step and is idempotent.
 - Keys the running version does not know are kept and written back, so two versions can share one file.
-- Folders that are still at their default are not written to the file: the file carries no machine paths until the user picks a folder.
+- `projectFolder` stores the project root. `recordingsDir`, `avatarLibraryDir` and `exportsDir` store paths relative to it or absolute paths.
 - **Owned by the app:** window position, size and panel state live in `AppPaths.UiStateFile`. The retired WinForms keys (`wx`, `wy`, `ww`, `wh`, `wmax`, `nlaHeight`) have no application-facing fields; loaded values are preserved through the unknown-key round trip, and new settings files do not create them. `LastScene` remains a legacy field. Do not add UI state to `Settings`.
 
 ### Avatars

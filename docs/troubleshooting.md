@@ -35,7 +35,7 @@ Without finger data the hands use VRChat's gestures.
 ## The body is solved without my hip (or another) tracker
 
 - A tracker that is not tracking at the calibration moment is not used. Calibrate again in VRChat with every tracker visible, or pick another calibration for the take.
-- Look at the tracker roles of the take. Roles are found automatically; set one by hand if it is wrong, or set the roles in SteamVR's "Manage Trackers", which the app follows.
+- Open **Calibration → Tracker roles** in Live or in the take. Check the role shown by **Automatic**, and choose an override if needed. The selected calibration pose can take precedence over SteamVR's **Manage Trackers** roles. [Assign tracker roles](calibration.md#assign-tracker-roles)
 - A calibration from another SteamVR session, or from hours earlier, may no longer fit: straps move. The calibration list warns about both.
 
 See [calibration.md](calibration.md).

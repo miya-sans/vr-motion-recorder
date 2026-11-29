@@ -80,13 +80,11 @@ The solver supports up to 11 points. The head and hands can drive a 3-point solv
 
 ### Tracker roles
 
-Which tracker is on which body part is found automatically. Roles you set by hand, and the roles set in SteamVR's "Manage Trackers", win.
-
-1. **With VRChat’s pose in the take.** Match each tracker’s distance curves to the headset and controllers against each bone’s distances to VRChat’s head and hands. [Tracker-role measurements](accuracy.md#other-measurements)
-2. **Otherwise from how each tracker moves while you stand.** Compare its height below the eyes with the avatar’s body proportions and use which side of the head it is on. Of two trackers at hip height, the higher one is the chest. An elbow tracker stays at a steady distance from its controller, with a 10th-to-90th-percentile spread under 7 % of eye height.
-3. Only when neither is conclusive: the heights at the calibration moment.
-
-None of these depends on the calibration pose or on where the playspace floor is.
+1. Roles set under **Calibration → Tracker roles** in the Take inspector. In Live, assignments are remembered per device in local settings and copied into new takes when recording starts.
+2. Tracker positions relative to the headset at a manual or VRChat-synced calibration.
+3. Roles from SteamVR's **Manage Trackers**.
+4. Tracker positions at a detected T-pose in the take.
+5. Standing motion. The solver uses tracker heights and distances to the controllers. If the take contains VRChat's body poses, it can also match the distance curves to the avatar's bones during standing frames. [Tracker-role measurements](accuracy.md#other-measurements)
 
 ## When tracking goes wrong
 

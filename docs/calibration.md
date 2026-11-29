@@ -4,7 +4,7 @@ Body calibration works like VRChat's full-body calibration: you calibrate in VRC
 
 ## What calibration means here
 
-The headset and controllers map to the head and hands through device-local offsets. By default, the solver uses VRChat's measured offsets.
+The headset and controllers map to the head and hands through device-local offsets.
 
 - **Hands (Index controllers).** VRChat places the left hand at (−2.1, 2.2, −10.32) reference avatar cm in the controller's frame and mirrors X for the right hand. The solver scales this position with avatar size and applies a fixed rotation relative to the avatar's T-pose hand. Other controllers use the solver's device-specific mapping until you set manual offsets.
 - **Head.** The head bone sits 4.1 cm below and 4.0 cm behind the headset (avatar cm), rigidly with *Lock head*. The eye point VRChat's IK really uses lies between the avatar's eye bones and its view position; the app uses that measured point.
@@ -21,8 +21,12 @@ The scale, the floor and the tracker offsets come from the same calibration, so 
 ## Quick guide
 
 1. **Calibrate in VRChat as usual** (Calibrate FBT, then both triggers), before or during the take. The app saves every VRChat calibration to its library, and a take uses the calibrations that were in effect while it was recorded.
-2. **For a live calibration,** choose **Sync with VRChat** in the Live transport to use detected VRChat calibrations automatically. To capture manually, choose a 1-, 3- or 5-second countdown and press **Calibrate** while standing in a T-pose (stand straight, look ahead, arms out). In a take's inspector, **Capture now** uses a fixed 5-second countdown to save the current SteamVR poses.
+2. **For a live calibration,** choose **Sync with VRChat** in the Live transport to use detected VRChat calibrations automatically. In this mode, **Calibrate** is disabled and the watcher status appears beside the last calibration age (`Last: … min ago`). To capture manually, choose a 1-, 3- or 5-second countdown and press **Calibrate** while standing in a T-pose (stand straight, look ahead, arms out). In a take's inspector, **Capture now** uses a fixed 5-second countdown to save the current SteamVR poses.
 3. **Change it later if you like.** In the take's inspector (Calibration section) you can pick another calibration from the library, the take's best T-pose or any moment of the take, and change every setting in the table below. Nothing is baked into the recording.
+
+### Assign tracker roles
+
+Open **Calibration → Tracker roles** in the inspector in Live or in a saved take. **Automatic** shows the inferred role when one is available. Choose a role to override it, or **Not used** to exclude the tracker from the solve. Live overrides apply to the preview, are remembered per device, and are copied into new recordings. Overrides in a saved take apply to that take. Automatic assignment considers the selected calibration pose before SteamVR's **Manage Trackers** roles. [Role assignment order](dev/architecture.md#tracker-roles)
 
 ## How VRChat's calibration is detected
 
@@ -122,7 +126,7 @@ Every setting can be set per take, as a global default and as a named preset (se
 | **Shoulder movement**                                         | On by default. Off keeps the shoulders still, like VRChat's `--disable-shoulder-tracking` launch option.                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Procedural steps for feet without trackers**                | On by default: with head and hands only, the feet take procedural steps (the base solver's foot IK). Tracked feet always follow their trackers.                                                                                                                                                                                                                                                                                                                                                        |
 
-Under **Advanced**, **Head offset** shifts the headset-local eye target along Y (up) and Z (forward). **Hand offset** sets the left hand's position relative to its controller, with X mirrored for the right hand. Both are editable in reference avatar centimetres and scale with avatar size. Each row's reset restores its default. The head uses VRChat's measured headset offset by default, and Index controllers use VRChat's measured hand offset. Other controllers use their device mapping by default. Saving a take stores its custom offsets. Older takes keep their original alignment until you edit or reset the offsets.
+Under **Advanced**, **Head offset** shifts the headset-local eye target along Y (up) and Z (forward). Its default is Y = 0 and Z = −4.00 cm, behind the headset. **Hand offset** sets the left hand's position relative to its controller, with X mirrored for the right hand. Index controllers default to VRChat's measured hand offset. Other controllers use their device mapping by default. Both offsets are editable in reference avatar centimetres and scale with avatar size. Each row's reset restores its default. Saving a take stores its custom offsets.
 
 After every solve the Calibration section shows the result:
 
@@ -142,7 +146,7 @@ While it shows, each body tracker can be moved against the avatar, as an edit of
 - Moving the hip tracker changes how far the legs reach.
 - With offsets, the solve no longer matches VRChat's.
 
-With **Mirror** on (the default), moving a left or right tracker puts its partner at the mirror image of where the moved tracker ends up, across the avatar's middle: the positions are mirrored, not just the offsets. The view's **Front**, **Side** and **Top** buttons (Numpad 1, 3, 7) look at the pose without perspective, which makes lining trackers up easier; dragging to orbit, **3D** or Numpad 5 goes back to perspective.
+With **Mirror** on (the default), moving a left or right tracker mirrors its position across the avatar's middle. Use the axis gizmo or Numpad 1, 3 or 7 for the parallel front, side and top views. Orbiting the view or pressing Numpad 5 returns to perspective.
 
 ## Saving and loading
 

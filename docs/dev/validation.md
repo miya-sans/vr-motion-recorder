@@ -17,7 +17,7 @@ On Windows, `build.cmd` publishes `dist\VRMotionRecorder.exe`. `build.cmd test` 
 
 - `dotnet test --project tests/Vrmr.Tests -c Release` covers shared libraries, including motion solving with synthetic takes, take and scene files, settings, avatars and capture logic.
 - `dotnet test --project tests/Vrmr.Render.Tests -c Release` covers rendering logic and offscreen rendering. The GPU tests skip if OpenGL ES 3 through ANGLE is unavailable.
-- `dotnet test --project tests/Vrmr.App.Tests -c Release` covers desktop services and workflows such as setup, playback, editing and export, plus offscreen UI checks using Avalonia.Headless and Skia. Live-source tests use simulated inputs.
+- `dotnet test --project tests/Vrmr.App.Tests -c Release` covers desktop services and workflows such as setup, playback, editing and export, plus offscreen UI checks using Avalonia.Headless and Skia. [LiveSourceTests](../../tests/Vrmr.App.Tests/LiveSourceTests.cs) uses simulated inputs to check Live, the source pills and recording, including the SteamVR connection cycle.
 
 Some app tests skip unless `VRMR_PRIVATE_DATA` points to a folder containing copies of real `.vrmr` takes at its root or under `Recordings`. On Windows, the tests fall back to the user-level setting if the process setting yields no takes. The Settings mesh tests also need the corresponding avatar assets under `Avatars`. Run `build.cmd avatar-meshes` to run the two mesh tests and treat skips as failures.
 
@@ -30,6 +30,14 @@ dotnet run --project src/Vrmr.App -c Release -- --data artifacts/app-scratch --n
 ```
 
 Use this launch to try UI and saved-take workflows against a scratch data folder with live capture disabled. For viewport performance changes, use the desktop app's [viewport benchmarks](../usage.md#viewport-benchmarks).
+
+### Check SteamVR-only Live transitions
+
+Close VRChat and SteamVR. Launch the build under test with live capture enabled. In **Settings → Sources**, make sure **Record SteamVR devices** is enabled, then open **Live**. Keep the recorder open throughout the check.
+
+1. **Connect.** Confirm Live shows **Waiting for VRChat or SteamVR** and the SteamVR pill shows **waiting**. Start SteamVR. The waiting message should clear when SteamVR connects. With devices on and tracked, move a controller or headset and check that the 3D scene follows it. Check that the SteamVR pill and its details reflect the device state.
+2. **Exit.** Exit SteamVR. Check that the SteamVR markers and play area clear, the waiting message returns, and both the viewport status and the SteamVR pill details reflect the disconnect.
+3. **Reconnect.** Start SteamVR again. Check that the waiting message clears, the device poses update in Live, and the SteamVR pill returns to its connected device status.
 
 ## Check the CLI and integrations
 

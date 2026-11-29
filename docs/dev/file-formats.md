@@ -6,7 +6,7 @@ What the app reads and writes, where each file lives, and what is inside. The co
 
 | File                            | Where                                  | What                                                  | Personal data inside                                                                                                       |
 | ------------------------------- | -------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `*.vrmr`                        | `Documents\VR Motion Recorder`         | A take: raw inputs and a small edit list.             | Your motion and face, avatar id and name, world name and id, VRChat display name, device serial numbers, User Real Height. |
+| `*.vrmr`                        | Project's `Recordings` subfolder by default | A take: raw inputs and a small edit list.             | Your motion and face, avatar id and name, world name and id, VRChat display name, device serial numbers, User Real Height. |
 | `*.vrmscene`                    | `Documents\VR Motion Recorder\Scenes`  | A scene: an arrangement of takes.                     | Paths to takes, avatar names.                                                                                              |
 | `Avatars\<Name>\`               | `Documents\VR Motion Recorder\Avatars` | An avatar library entry.                              | Files of an avatar you own.                                                                                                |
 | `settings.json`                 | `%APPDATA%\VRMotionRecorder`           | App settings.                                         | Folder paths, avatar ids.                                                                                                  |
@@ -25,7 +25,7 @@ None of these files belongs in the repository, in a bug report without a second 
 
 `settings.json` stores a `schema` number. The current version is 2. The app treats files without a `schema` as version 1 and upgrades them on load. The version 2 migration moves custom `realEyeHeight` into `calibrationDefaults` when no calibration defaults are present, updates untouched version 1 calibration defaults, and clears the old `Body` default for `faceMeshPath` so each avatar can use its own face mesh. [Settings and migrations](../../src/Vrmr.Model/Settings.cs)
 
-With `--data <folder>`, the `AppData` subfolder holds settings, calibrations, profiles and logs. The `Documents` subfolder holds takes, avatars, scenes and exports by default. [Portable path layout](app-platform.md#apppaths)
+New desktop projects default to `Documents\VR Motion Recorder`, with `Recordings`, `Avatars` and `Exports` subfolders. Change these folders under **Settings → Folders**. With `--data <folder>`, `AppData` holds settings, calibrations, profiles and logs, and `Documents` holds takes, avatars, scenes and the project Exports folder. [Portable path layout](app-platform.md#apppaths)
 
 ## Take: `.vrmr`
 
@@ -46,7 +46,7 @@ A recording in progress is written chunk by chunk every 200 ms, with samples in 
 | `PROF` | JSON: the skeleton of the base model of the avatar worn, with its library id.                                                                                                                                                                                                    |
 | `PDEF` | Avatar parameter definitions: `i32 count`, then per parameter `u16 id`, `u8 type` (0 float, 1 int, 2 bool), `u16 length`, name.                                                                                                                                                  |
 | `PSMP` | Parameter samples: `i32 count`, then per sample `f64 time`, `u16 id`, `f32 value`.                                                                                                                                                                                               |
-| `SDEF` | Pose stream definitions: `i32 count`, then per stream `u16 id`, `u8 kind`, `u16 length`, name, `u16 length`, info JSON (serial, device class, role, model, controller type). Kinds: 0 SteamVR device, 1 VRChat head, 2 VRChat left wrist, 3 VRChat right wrist, 4 VRChat camera. |
+| `SDEF` | Pose stream definitions: `i32 count`, then per stream `u16 id`, `u8 kind`, `u16 length`, name, `u16 length`, info JSON (serial, device class, controller role, model, controller type and render model). `trackerRole` is the SteamVR hint. `bodyRole` stores a manual override, with empty meaning Automatic. Kinds: 0 SteamVR device, 1 VRChat head, 2 VRChat left wrist, 3 VRChat right wrist, 4 VRChat camera. |
 | `SSMP` | Pose samples: `i32 count`, then per sample `f64 time`, `u16 id`, position `3 × f32`, rotation `4 × f32`. SteamVR devices are in raw playspace coordinates.                                                                                                                       |
 | `HUMR` | VRChat's own IK frames (worlds with a HUMR recorder): `i32 count`, then per frame `f64 time`, `f64 VRChat's time`, hips position `3 × f32`, 55 bone rotations `4 × f32` each (Unity's humanoid bone order).                                                                      |
 | `HAND` | Finger tracking: `i32 count`, then per sample `f64 time`, `u8 side`, 5 curls and 4 splays as `f32`, `u16 count` and that many `i16` values: SteamVR's 31-bone hand skeleton, quantised.                                                                                          |
@@ -88,7 +88,7 @@ Defined in `src/Vrmr.Model/Takes/FaceKeys.cs`. VRCFT sends each face value (`FT/
 
 ### `META.extra`
 
-`steamvrSession` (which SteamVR run the take belongs to), `vrchatSettings` (User Real Height and IK settings when the take started), `steamvrRoom` (the play area's floor corners and the base stations: serial, position, rotation, field of view, in raw SteamVR space), `avatarBase` (how the base model was matched).
+`steamvrSession` (which SteamVR run the take belongs to), `vrchatSettings` (User Real Height and IK settings when the take started), `steamvrRoom` (the play area's floor corners and each base station's serial, position, rotation, field of view and render model, in raw SteamVR space), `avatarBase` (how the base model was matched).
 
 ### `META.edits`
 
