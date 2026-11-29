@@ -40,10 +40,22 @@ namespace VRMR.App.Viewport
     /// </summary>
     public sealed partial class ViewScene : ObservableObject
     {
+        /// <summary>Contacts along <see cref="Path" />.</summary>
+        public readonly List<Render.Footprint> Footprints = new();
+
         public readonly List<ViewMarker> Markers = new();
+
+        /// <summary>The avatar's path on the floor, oldest first; the points after <see cref="PathNow" /> lie ahead.</summary>
+        public readonly List<Vec3> Path = new();
 
         /// <summary>Face shape weights (0..1) by name, or null.</summary>
         public IReadOnlyDictionary<string, float> FaceWeights;
+
+        /// <summary>What the view's guides draw over the avatar: feet, centre of mass, facing. Not valid: none.</summary>
+        public Render.ActorGuides Guides;
+
+        /// <summary>The frame and the last frame named in the view info; -1 for none.</summary>
+        public int InfoFrame = -1, InfoLastFrame;
 
         /// <summary>Uniform scale of the mesh on top of the skeleton.</summary>
         public float MeshScale = 1f;
@@ -57,11 +69,25 @@ namespace VRMR.App.Viewport
         [ObservableProperty] string _overlay = "";
         [ObservableProperty] string _overlayRight = "";
 
+        /// <summary>Index in <see cref="Path" /> of the playhead, and the points between two tick marks (0 for none).</summary>
+        public int PathNow, PathTick;
+
         /// <summary>The play area's four corners on the floor, or null.</summary>
         public Vec3[] PlayArea;
 
         /// <summary>The skeleton being shown, or null for no avatar.</summary>
         public AvatarProfile Profile;
+
+        /// <summary>Forgets the guides, the path and the frame number.</summary>
+        public void ClearGuides()
+        {
+            Guides = default;
+            Path.Clear();
+            Footprints.Clear();
+            PathNow = PathTick = 0;
+            InfoFrame = -1;
+            InfoLastFrame = 0;
+        }
 
         /// <summary>Makes the pose arrays fit the profile (reusing them when they already do).</summary>
         public void SetProfile(AvatarProfile profile)
@@ -101,6 +127,12 @@ namespace VRMR.App.Viewport
     public sealed class ViewOptions
     {
         public bool Mesh = true, Skeleton, Devices = true, Headset, PlayArea = true, BaseStations = true;
+
+        /// <summary>The guides: foot contact, centre of mass, balance area, facing, motion path and the view info.</summary>
+        public bool Contacts, CenterOfMass, Balance, Facing, Path, Info;
+
+        /// <summary>True when any guide that needs the avatar's pose is on.</summary>
+        public bool AnyGuide => Contacts || CenterOfMass || Balance || Facing || Path || Info;
 
         /// <summary>While recording the view stays light: skeleton only.</summary>
         public bool Recording;
@@ -182,6 +214,12 @@ namespace VRMR.App.Viewport
 
         /// <summary>The view preset changed (picked, or left by orbiting).</summary>
         event Action ViewChanged;
+
+        /// <summary>The camera follows the avatar's hips. Panning switches it off, framing the avatar on.</summary>
+        bool Follow { get; set; }
+
+        /// <summary><see cref="Follow" /> changed.</summary>
+        event Action FollowChanged;
 
         /// <summary>Moves the camera so every device fits; false when there is none.</summary>
         bool FrameDevices();

@@ -51,6 +51,19 @@ In Live, the transport contains **Record**, its countdown selector, **Calibrate*
 
 During take review, the timecode and frame number appear above the timeline. Use the timeline button in the transport area (**Ctrl+3**) to hide or show it, and drag its divider to resize it; reopening it restores its previous height. The library and inspector can also be hidden or shown (**Ctrl+1** and **Ctrl+2**).
 
+## Guides in the 3D view
+
+The **Guides** chip under the 3D view opens a list of guides drawn over the avatar in takes and in Live. They are hidden while recording.
+
+- **Foot contact.** A ring under each foot in the limb colour, filled while the foot is planted and dashed while it is lifted. Contacts in a take are found as the Foot lock cleanup finds them: the sole within 4 cm of its ground level and slower than 0.3 m/s. A planted foot shows how far it has slid since touchdown from 1 cm, in amber from 2 cm. A foot more than 1 cm below the floor turns red and shows its depth.
+- **Centre of mass.** A marker visible through the mesh, with a dashed line to a cross on the floor.
+- **Balance area.** The outline of the planted feet: green while the centre of mass is over it, amber when not. Walking leaves it between steps.
+- **Facing.** An arrow on the floor in the direction the hips face.
+- **Motion path.** The hips' path on the floor: 2 s back, and in a take 2 s ahead (dashed), with a tick every half second and footprints at each contact.
+- **View info.** The view's name, the frame, the avatar's position, facing, ground speed, centre-of-mass height and the grid spacing, in the top-left corner.
+
+The axis gizmo in the top-right corner turns with the camera. Click an axis to look from that side (+Z is the front of the avatar); click it again for the opposite side. Drag on it to orbit. Panning switches off **Follow**, the button beside **Frame**; **Frame** (**F** or a double-click) follows the avatar again.
+
 ## Adjust a recorded take
 
 The full-body IK solver uses the selected avatar’s skeleton and supports 3-point tracking (head and hands) through 11-point tracking. It can infer tracker roles and follow recorded VRChat calibrations, spine and measurement changes, and playspace resets. [Accuracy measurements](dev/accuracy.md#fewer-trackers-on-the-same-take)

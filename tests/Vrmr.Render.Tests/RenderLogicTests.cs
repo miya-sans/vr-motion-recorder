@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using VRMR.Render.Gl;
 using Xunit;
 
 namespace VRMR.Render.Tests
@@ -218,6 +219,11 @@ namespace VRMR.Render.Tests
             frame.Markers.Add(new Marker { Kind = MarkerKind.Tracker });
             frame.Overlay.Append("text");
             frame.Recording = true;
+            actor.Guides.Valid = true;
+            frame.Path.Add(Vec3.Zero);
+            frame.PathNow = frame.PathTick = 1;
+            frame.Footprints.Add(new Footprint());
+            frame.InfoFrame = 3;
             Assert.True(frame.HasDevice());
             frame.Clear();
             Assert.Empty(frame.Actors);
@@ -225,6 +231,134 @@ namespace VRMR.Render.Tests
             Assert.Equal(0, frame.Overlay.Length);
             Assert.False(frame.Recording);
             Assert.False(frame.HasDevice());
+            Assert.Empty(frame.Path);
+            Assert.Equal(0, frame.PathNow + frame.PathTick);
+            Assert.Empty(frame.Footprints);
+            Assert.Equal(-1, frame.InfoFrame);
+            Assert.False(frame.AddActor(profile, null).Guides.Valid);
+        }
+
+        [Fact]
+        public void AClickOnAGizmoAxisLooksFromThatSide()
+        {
+            var camera = new ViewCamera { Yaw = 30, Pitch = 20 };
+            camera.SetViewport(800, 600);
+            const float top = 70;
+            var centre = NavGizmo.Center(camera, top);
+            Assert.True(NavGizmo.Over(camera, top, centre));
+            Assert.False(NavGizmo.Over(camera, top, new Vector2(400, 300)));
+            Assert.Equal(-1, NavGizmo.Hit(camera, top, centre));
+            for (int axis = 0; axis < 6; axis++)
+            {
+                Assert.Equal(axis, NavGizmo.Hit(camera, top, NavGizmo.End(camera, centre, axis, out _)));
+                // the view the axis picks looks at the scene from the side the axis points to
+                var view = NavGizmo.Preset(axis);
+                (float yaw, float pitch) = ViewportControl.PresetAngles(view);
+                var look = new ViewCamera();
+                look.LookFrom(yaw, pitch);
+                var from = (look.Eye - look.Target).Normalized;
+                float s = axis % 2 == 0 ? 1 : -1;
+                var dir = axis < 2 ? new Vec3(s, 0, 0) : axis < 4 ? new Vec3(0, s, 0) : new Vec3(0, 0, s);
+                Assert.True(Vec3.Dot(from, dir) > 0.999f, view + " looks from " + from);
+                Assert.Equal(view, NavGizmo.Opposite(NavGizmo.Opposite(view)));
+                Assert.NotEqual(view, NavGizmo.Opposite(view));
+            }
+
+            Assert.Equal(ViewPreset.Front, NavGizmo.Preset(4));
+            Assert.Equal(ViewPreset.Perspective, NavGizmo.Opposite(ViewPreset.Perspective));
+        }
+
+        [Fact]
+        public void TheBalanceAreaIsTheHullOfTheSoles()
+        {
+            Span<Vector2> points = stackalloc Vector2[]
+            {
+                new(0, 0), new(1, 0.5f), new(2, 0), new(1, 1), new(2, 2), new(0, 2), new(0.5f, 1.5f)
+            };
+            Span<Vector2> hull = stackalloc Vector2[points.Length * 2];
+            int n = SceneBuilder.ConvexHull(points, hull);
+            Assert.Equal(4, n);
+            Assert.True(SceneBuilder.InsideConvex(hull[..n], new Vector2(1, 1)));
+            Assert.False(SceneBuilder.InsideConvex(hull[..n], new Vector2(2.5f, 1)));
+        }
+
+        [Fact]
+        public void AFrameWithEveryGuideAllocatesNothingOnceWarm()
+        {
+            var profile = Mannequin.Profile();
+            var frame = new ViewFrame();
+            var actor = frame.AddActor(profile, null);
+            for (int i = 0; i < actor.NodePos.Length; i++)
+            {
+                actor.NodePos[i] = profile.RestWorldPos[i];
+                actor.NodeRot[i] = profile.RestWorldRot[i];
+            }
+
+            Vec3 ankleL = profile.HumanRestPos(HumanBones.LeftFoot), ankleR = profile.HumanRestPos(HumanBones.RightFoot);
+            actor.Guides = new ActorGuides
+            {
+                Valid = true,
+                CenterOfMass = new Vec3(0, 0.95f, 0),
+                Facing = -30,
+                Speed = 1.2f,
+                Left = new FootGuide
+                {
+                    Ankle = ankleL,
+                    Toe = ankleL + new Vec3(0, -0.05f, 0.14f),
+                    Contact = 1,
+                    Slide = 0.025f,
+                    SlideFrom = ankleL - new Vec3(0, 0, 0.025f)
+                },
+                Right = new FootGuide { Ankle = ankleR, Toe = ankleR + new Vec3(0, -0.05f, 0.14f), Height = -0.02f }
+            };
+            for (int i = 0; i < 60; i++) frame.Path.Add(new Vec3(i * 0.02f - 0.6f, 0.9f, 0));
+            frame.PathNow = 30;
+            frame.PathTick = 15;
+            frame.Footprints.Add(new Footprint { Pos = ankleL, Yaw = 10, Alpha = 0.5f });
+            frame.InfoFrame = 12;
+            frame.InfoLastFrame = 300;
+            var camera = new ViewCamera { Target = new Vec3(0, 0.9f, 0), Distance = 3 };
+            camera.SetViewport(800, 600);
+            var toggles = new ViewToggles
+            {
+                Mesh = true,
+                Skeleton = true,
+                Contacts = true,
+                CenterOfMass = true,
+                Balance = true,
+                Facing = true,
+                Path = true,
+                Info = true,
+                AxisGizmo = true,
+                InfoTop = 36,
+                NavTop = 70,
+                NavHot = 4,
+                NavOver = true
+            };
+            var builder = new SceneBuilder();
+            var draw = new SceneDraw();
+            var theme = new ViewportTheme();
+
+            int Build()
+            {
+                draw.Atlas.BeginFrame();
+                draw.Batch.Clear();
+                builder.BuildScene(draw, frame, camera, theme, toggles);
+                int under = draw.UnderMeshVertices;
+                builder.BuildChrome(draw, frame, camera, theme, toggles, false);
+                return under;
+            }
+
+            Build();
+            int floor = Build();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Build();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+            // the floor guides are drawn under the mesh
+            toggles.Contacts = toggles.Balance = toggles.Facing = toggles.Path = toggles.CenterOfMass = false;
+            Assert.True(floor > Build() + 100);
+            draw.Atlas.Dispose();
         }
     }
 }

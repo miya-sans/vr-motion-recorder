@@ -103,14 +103,29 @@ namespace VRMR
         /// <summary>The recordings location relative to the project, or an absolute path.</summary>
         public string RecordingsPath = "Recordings";
 
+        /// <summary>3D view guides: the outline of the planted feet, tinted by whether the centre of mass is over it.</summary>
+        public bool ShowBalance;
+
+        /// <summary>3D view guides: the centre of mass, and a ring under each foot that fills while it is planted.</summary>
+        public bool ShowCenterOfMass = true, ShowContacts = true;
+
         /// <summary>3D view: draw the headset, controllers and trackers.</summary>
         public bool ShowDevices = true;
+
+        /// <summary>3D view guides: an arrow on the floor in the direction the avatar faces.</summary>
+        public bool ShowFacing = true;
 
         /// <summary>The headset's model in the 3D view's devices (off: it covers the avatar's face).</summary>
         public bool ShowHmdModel;
 
+        /// <summary>3D view guides: the avatar's path on the floor, with footprints.</summary>
+        public bool ShowMotionPath = true;
+
         /// <summary>3D view: the SteamVR play area's outline and the base stations (live, and takes that recorded them).</summary>
         public bool ShowPlayArea = true, ShowBaseStations = true;
+
+        /// <summary>3D view: the view's name, the frame, the avatar's position, facing and speed in the top-left corner.</summary>
+        public bool ShowViewInfo = true;
 
         public float Smoothing = 0.25f;
         public List<string> UnityProjects = new();
@@ -275,6 +290,12 @@ namespace VRMR
             ShowHmdModel = d.GetBool("showHmdModel", ShowHmdModel);
             ShowPlayArea = d.GetBool("showPlayArea", ShowPlayArea);
             ShowBaseStations = d.GetBool("showBaseStations", ShowBaseStations);
+            ShowContacts = d.GetBool("showContacts", ShowContacts);
+            ShowCenterOfMass = d.GetBool("showCenterOfMass", ShowCenterOfMass);
+            ShowBalance = d.GetBool("showBalance", ShowBalance);
+            ShowFacing = d.GetBool("showFacing", ShowFacing);
+            ShowMotionPath = d.GetBool("showMotionPath", ShowMotionPath);
+            ShowViewInfo = d.GetBool("showViewInfo", ShowViewInfo);
             LastScene = d.GetStr("lastScene", LastScene);
         }
 
@@ -366,6 +387,12 @@ namespace VRMR
             d["showHmdModel"] = ShowHmdModel;
             d["showPlayArea"] = ShowPlayArea;
             d["showBaseStations"] = ShowBaseStations;
+            d["showContacts"] = ShowContacts;
+            d["showCenterOfMass"] = ShowCenterOfMass;
+            d["showBalance"] = ShowBalance;
+            d["showFacing"] = ShowFacing;
+            d["showMotionPath"] = ShowMotionPath;
+            d["showViewInfo"] = ShowViewInfo;
             d["lastScene"] = LastScene;
             return d;
         }

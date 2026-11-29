@@ -4,7 +4,8 @@
              xmlns:vm="using:VRMR.App.ViewModels"
              x:Class="VRMR.App.Views.Takes.ViewOverlay"
              x:DataType="vm:TakesWorkspaceViewModel">
-  <!-- What sits on top of the 3D view in the Takes workspace: the view chips, the camera button and the empty state. -->
+  <!-- What sits on top of the 3D view in the Takes workspace: the view chips, the camera buttons and the empty state.
+       The view draws its axis gizmo below the camera buttons (MainWindow sets AxisGizmoTop). -->
   <Panel>
     <c:EmptyState x:Name="Empty" IsVisible="{Binding ShowEmpty}" Title="{Binding EmptyTitle}"
                   Text="{Binding EmptyText}" Icon="{DynamicResource Icon.Pose}" />
@@ -22,6 +23,31 @@
       <c:ToggleChip Content="Base stations" IsChecked="{Binding ShowBaseStations}"
                     Available="{Binding HasBaseStations}"
                     ToolTip.Tip="The base stations with their field of view. Dimmed when this view has none." />
+      <c:MenuChip IsChecked="{Binding AnyGuide, Mode=OneWay}"
+                  ToolTip.Tip="Guides over the avatar: foot contact, centre of mass, facing, motion path and the view info">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <TextBlock Text="Guides" VerticalAlignment="Center" />
+          <c:Icon Data="{DynamicResource Icon.ChevronDown}" Size="12" VerticalAlignment="Center" />
+        </StackPanel>
+        <c:MenuChip.Flyout>
+          <Flyout Placement="TopEdgeAlignedRight">
+            <StackPanel Spacing="2" MinWidth="170">
+              <CheckBox Content="Foot contact" IsChecked="{Binding ShowContacts}"
+                        ToolTip.Tip="A ring under each foot, filled while it is planted. Shows how far a planted foot slid, and turns red below the floor." />
+              <CheckBox Content="Centre of mass" IsChecked="{Binding ShowCenterOfMass}"
+                        ToolTip.Tip="The centre of mass, visible through the mesh, with a line down to the floor" />
+              <CheckBox Content="Balance area" IsChecked="{Binding ShowBalance}"
+                        ToolTip.Tip="The outline of the planted feet: green while the centre of mass is over it, amber when not" />
+              <CheckBox Content="Facing" IsChecked="{Binding ShowFacing}"
+                        ToolTip.Tip="An arrow on the floor in the direction the hips face" />
+              <CheckBox Content="Motion path" IsChecked="{Binding ShowPath}"
+                        ToolTip.Tip="The hips' path on the floor: 2 s back, and 2 s ahead in a take, with footprints at each contact" />
+              <CheckBox Content="View info" IsChecked="{Binding ShowViewInfo}"
+                        ToolTip.Tip="The view's name, the frame, the avatar's position, facing, speed and centre-of-mass height" />
+            </StackPanel>
+          </Flyout>
+        </c:MenuChip.Flyout>
+      </c:MenuChip>
     </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Top"
                 Margin="8,34,8,8">
@@ -32,7 +58,9 @@
         <ListBoxItem ToolTip.Tip="Top, without perspective (Numpad 7)">Top</ListBoxItem>
       </c:SegmentedControl>
       <c:IconButton Icon="{DynamicResource Icon.Frame}" Command="{Binding FrameAllCommand}"
-                    ToolTip.Tip="Fit the avatar in the view (F, or double-click)" />
+                    ToolTip.Tip="Fit the avatar in the view and follow it again (F, or double-click)" />
+      <c:IconToggle Icon="{DynamicResource Icon.Follow}" IsChecked="{Binding Follow}"
+                    ToolTip.Tip="Follow the avatar. Panning stops it." />
     </StackPanel>
   </Panel>
 </UserControl>

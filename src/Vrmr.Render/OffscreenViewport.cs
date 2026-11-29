@@ -54,6 +54,15 @@ namespace VRMR.Render
             ShowPlayArea = true,
             ShowBaseStations = true;
 
+        /// <summary>The guides of the main actor (drawn when the frame gives them), the view info and the axis gizmo.</summary>
+        public bool ShowContacts = true,
+            ShowCenterOfMass = true,
+            ShowBalance,
+            ShowFacing = true,
+            ShowPath = true,
+            ShowInfo,
+            ShowAxisGizmo;
+
         public ViewportTheme Theme = new();
         bool _disposed;
 
@@ -188,7 +197,17 @@ namespace VRMR.Render
                 Devices = ShowDevices,
                 Headset = ShowHeadset,
                 PlayArea = ShowPlayArea,
-                BaseStations = ShowBaseStations
+                BaseStations = ShowBaseStations,
+                Contacts = ShowContacts,
+                CenterOfMass = ShowCenterOfMass,
+                Balance = ShowBalance,
+                Facing = ShowFacing,
+                Path = ShowPath,
+                Info = ShowInfo,
+                AxisGizmo = ShowAxisGizmo,
+                InfoTop = 8,
+                NavTop = 8,
+                NavHot = -1
             };
             Camera.SetViewport(width / Scaling, height / Scaling);
             _draw.Atlas.SetFamily(Theme.FontFamily);

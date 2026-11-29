@@ -90,6 +90,13 @@ namespace VRMR.App.Viewport
             ShowHeadset = o.Headset;
             ShowPlayArea = o.PlayArea;
             ShowBaseStations = o.BaseStations;
+            // while recording the view stays light: no guides
+            ShowContacts = o.Contacts && !o.Recording;
+            ShowCenterOfMass = o.CenterOfMass && !o.Recording;
+            ShowBalance = o.Balance && !o.Recording;
+            ShowFacing = o.Facing && !o.Recording;
+            ShowPath = o.Path && !o.Recording;
+            ShowInfo = o.Info && !o.Recording;
 
             var f = RentFrame();
             var p = s.Profile;
@@ -100,6 +107,11 @@ namespace VRMR.App.Viewport
                 Array.Copy(s.NodePos, a.NodePos, s.NodePos.Length);
                 Array.Copy(s.NodeRot, a.NodeRot, s.NodeRot.Length);
                 a.Scale = s.MeshScale;
+                a.Guides = s.Guides;
+                f.Path.AddRange(s.Path);
+                f.PathNow = s.PathNow;
+                f.PathTick = s.PathTick;
+                f.Footprints.AddRange(s.Footprints);
                 if (model != null)
                 {
                     if (s.FaceWeights != null)
@@ -118,6 +130,8 @@ namespace VRMR.App.Viewport
                     FovLeft = m.FovL, FovRight = m.FovR, FovTop = m.FovT, FovBottom = m.FovB
                 });
             if (s.PlayArea != null) f.PlayArea.AddRange(s.PlayArea);
+            f.InfoFrame = s.InfoFrame;
+            f.InfoLastFrame = s.InfoLastFrame;
             f.Recording = o.Recording;
             Submit(f);
         }
@@ -301,7 +315,12 @@ namespace VRMR.App.Viewport
                 TextDim = Token("TextSecondaryBrush", d.TextDim),
                 TextFaint = Token("TextFaintBrush", d.TextFaint),
                 Record = Token("RecordBrush", d.Record),
-                GizmoHot = Token("WarningBrush", d.GizmoHot)
+                GizmoHot = Token("WarningBrush", d.GizmoHot),
+                GuideAccent = Token("AccentBrush", d.GuideAccent),
+                GuideGood = Token("SuccessBrush", d.GuideGood),
+                GuideWarning = Token("WarningBrush", d.GuideWarning),
+                GuideAlert = Token("RecordBrush", d.GuideAlert),
+                GuidePath = Token("TextSecondaryBrush", d.GuidePath)
             };
             t.OriginX = t.BoneRight.WithAlpha(150);
             t.OriginZ = t.BoneLeft.WithAlpha(150);

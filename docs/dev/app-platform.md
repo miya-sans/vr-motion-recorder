@@ -82,6 +82,8 @@ All in `Services/`, created by `AppHost`, none of them touches a control. Work t
 
 `Viewport/IViewport` is what the app needs from a 3D view: a `ViewScene` to fill (the avatar's node poses, markers, play area, overlay text), `ViewOptions` (the chips), `Animating` / `FrameCap` / `FrameTick` for display-paced frames, camera framing, projection, and an `IViewportTool` that owns a gizmo. `TakePresenter` fills it from the solved clip at the playhead (`BakedClip.EvaluateNodes`, the take's devices, camera and room), `LivePresenter` from the live devices.
 
+Both presenters fill the guides with `PoseGuides`: the centre of mass (`PoseRig.CenterOfMass`), facing (`PoseRig.Facing`), each foot's height over the floor, ground speed and the motion path. A take's foot contacts come from its clip's `ContactTrack`, worked out once per solved clip in the background with `FootLock.Detect` (slow slides are not split into steps, so the view can show how far a planted foot slid); `TakePresenter.ContactsReady` asks for a redraw when it is done. Live contacts use the same height and speed thresholds frame by frame. Guides are display only: they do not change the solve.
+
 `Viewport/GpuView` is the view in the window: the GPU control of `Vrmr.Render` (`ViewportControl`, see [Renderer API](#renderer-api)) with `IViewport` on top. On every `SceneChanged()` it copies the `ViewScene` into a rented `ViewFrame` and submits it. It loads the avatar's mesh in the background (`MeshModel.Create`, the last two avatars stay loaded; the bones show until the mesh is there), applies the hidden-meshes list, fills the view's colours from the theme tokens, and lends the placement tool the renderer's `Gizmo`. `Animating`, `FrameCap` and `FrameTick` are the control's own. While recording the mesh is off and the bones are on. Nothing above `IViewport` knows which control draws.
 
 ## Platform APIs
@@ -409,6 +411,9 @@ view.Submit(f);                                    // the frame now belongs to t
 - `ActorView AddActor(AvatarProfile profile, MeshModel model)`. Adds an actor and returns it with `NodePos` / `NodeRot` sized for the profile.
 - `IReadOnlyList<ActorView> Actors`. The actors added so far.
 - `int MainActor`. Index of the actor the camera follows and `FrameAll` frames (default 0).
+- `List<Vec3> Path`, `int PathNow`, `int PathTick`. The main actor's path on the floor, oldest first: points after `PathNow` lie ahead of the playhead and are drawn dashed; a tick every `PathTick` points (0 for none).
+- `List<Footprint> Footprints`. Contacts along the path: floor position, heading, side and strength.
+- `int InfoFrame`, `InfoLastFrame`. The frame number the view info shows; -1 for none.
 - `List<Marker> Markers`. Devices, the VRChat camera, points and axes.
 - `List<Vec3> PlayArea`. Corners of the play area on the floor; empty for none.
 - `StringBuilder Overlay`, `OverlayRight`. Text in the top-left / top-right corner (`\n` starts a new line).
@@ -423,6 +428,7 @@ view.Submit(f);                                    // the frame now belongs to t
 - `float Scale`. Avatar scale of this pose (`BakedClip.ScaleAt`), default 1.
 - `FaceWeights Face`. Face shape weights: `Set(name, weight)` with the recording's shape names (Unified Expressions or ARKit), or `Set(model.FaceChannel(name), weight)` with an index looked up once. Shapes under 0.01 cost nothing.
 - `ActorStyle Style`. `Full` (default): mesh and bones as the view's Mesh / Skeleton toggles say. `Figure`: a plain skeleton in `FigureColor` (other actors of a scene), not affected by the toggles.
+- `ActorGuides Guides`. What the guides draw over the main actor when `Valid`: `CenterOfMass`, `Facing` (degrees about +Y), `Speed` (m/s, NaN when unknown) and per foot (`FootGuide`) the `Ankle` and `Toe`, `Contact` (1 planted, 0 lifted, between while it fades), the sole's `Height` over the floor, and the `Slide` since touchdown from `SlideFrom`. Contact rings, the balance area, the facing arrow, the path and the centre of mass's floor mark are drawn under the meshes; the centre-of-mass marker, its plumb line and the slide and depth labels over them.
 - `Rgba FigureColor`. Colour of a `Figure`.
 - `bool[] HiddenParts`. Per `Model.Parts` index, true hides that mesh part; null shows all. Build it with `model.HiddenParts(names)`.
 
@@ -449,11 +455,11 @@ view.Submit(f);                                    // the frame now belongs to t
 
 #### View state
 
-Styled properties, so they bind in XAML: `ShowMesh`, `ShowSkeleton`, `ShowDevices`, `ShowHeadset` (off by default), `ShowPlayArea`, `ShowBaseStations`, `ShowHint`, `Follow`, `Msaa` (0 = off, the default; 2, 4 or 8), `FrameCap`, `Animating`. `Theme` (`ViewportTheme`) carries every colour and the fonts: the app passes its theme tokens.
+Styled properties, so they bind in XAML: `ShowMesh`, `ShowSkeleton`, `ShowDevices`, `ShowHeadset` (off by default), `ShowPlayArea`, `ShowBaseStations`, `ShowHint`, `Follow`, `Msaa` (0 = off, the default; 2, 4 or 8), `FrameCap`, `Animating`. The guides: `ShowContacts`, `ShowCenterOfMass`, `ShowBalance`, `ShowFacing`, `ShowPath`, `ShowInfo` (all off by default), `ShowAxisGizmo` (on), and `InfoTop` / `AxisGizmoTop`, where the view info and the axis gizmo start below what the host puts in those corners. `Theme` (`ViewportTheme`) carries every colour and the fonts: the app passes its theme tokens.
 
 #### Camera
 
-`Camera` (`ViewCamera`): `Yaw`, `Pitch`, `Distance`, `Fov`, `Target`; read-only `Eye`, `Right`, `Up`, `Forward`, `Focal`; `Project(world, out screen)`, `Ray(screen, out origin, out dir)`. After changing camera fields from code, call `RequestFrame()`. Built in: left drag orbits, right or middle drag pans (and ends following), the wheel zooms, a double click frames everything. `FrameAll()`, `bool FrameDevices()`, `event Action CameraChanged`.
+`Camera` (`ViewCamera`): `Yaw`, `Pitch`, `Distance`, `Fov`, `Target`; read-only `Eye`, `Right`, `Up`, `Forward`, `Focal`; `Project(world, out screen)`, `Ray(screen, out origin, out dir)`. After changing camera fields from code, call `RequestFrame()`. Built in: left drag orbits, right or middle drag pans (and ends following), the wheel zooms, a double click frames everything and follows the main actor again. The axis gizmo in the top-right corner comes before tools: a click on an axis calls `SetView` for the side it points to (+Z `Front`, +X `Side`, +Y `Top`, and `Back`, `Left`, `Bottom`), a second click picks the opposite side, a drag orbits. `FrameAll()`, `bool FrameDevices()`, `SetView(ViewPreset)`, `event Action CameraChanged`, `event Action FollowChanged`.
 
 #### Tools
 

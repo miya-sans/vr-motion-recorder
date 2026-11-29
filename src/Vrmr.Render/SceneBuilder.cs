@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using VRMR.Render.Gl;
@@ -9,6 +10,20 @@ namespace VRMR.Render
     struct ViewToggles
     {
         public bool Mesh, Skeleton, Devices, Headset, PlayArea, BaseStations, Hint;
+
+        /// <summary>The guides over the main actor, the view info and the axis gizmo.</summary>
+        public bool Contacts, CenterOfMass, Balance, Facing, Path, Info, AxisGizmo;
+
+        /// <summary>The view preset the info names.</summary>
+        public ViewPreset View;
+
+        /// <summary>Top edges of the view info and of the axis gizmo, in device-independent pixels.</summary>
+        public float InfoTop, NavTop;
+
+        /// <summary>The gizmo axis under the pointer (-1 for none), and whether the pointer is over the gizmo.</summary>
+        public int NavHot;
+
+        public bool NavOver;
 
         /// <summary>True when a marker of this kind is drawn. Cameras, points and axes always are.</summary>
         public readonly bool Shows(MarkerKind kind)
@@ -35,8 +50,20 @@ namespace VRMR.Render
 
         const byte Line = 0, Circle = 1, Dot = 2, Quad = 3;
 
+        /// <summary>Floor grid: line spacing and major-line spacing in metres, and how far it reaches from the target.</summary>
+        const float GridStep = 0.5f, GridMajorStep = 2f, GridExtent = 6f;
+
+        /// <summary>A planted foot's slide is shown from 1 cm and warns from 2 cm; a foot is under the floor from 1 cm.</summary>
+        const float SlideShown = 0.01f, SlideWarn = 0.02f, UnderFloor = 0.01f;
+
+        const int RingPoints = 33;
+
         static readonly Vec3 BoxLight = new Vec3(0.3f, 0.9f, 0.35f).Normalized;
+        static readonly string[] ViewNames = { "Perspective", "Front", "Right", "Top", "Back", "Left", "Bottom" };
+        readonly StringBuilder _info = new();
         readonly Vector2[] _poly = new Vector2[16];
+        readonly Vector2[] _ring = new Vector2[RingPoints];
+        readonly char[] _text = new char[32];
         ViewCamera _cam;
         char[] _chars = new char[256];
         int _count;
@@ -62,6 +89,10 @@ namespace VRMR.Render
             draw.Meshes.Clear();
             Grid(batch);
             if (toggles.PlayArea) PlayArea(batch, frame);
+            if (toggles.Path) MotionPath(batch, frame);
+            var main = frame.Main;
+            bool guides = main != null && main.Guides.Valid;
+            if (guides) FloorGuides(batch, main, toggles);
             draw.UnderMeshVertices = batch.Count;
 
             _count = 0;
@@ -83,6 +114,7 @@ namespace VRMR.Render
                 if (toggles.Shows(frame.Markers[i].Kind))
                     AddMarker(frame.Markers[i]);
             EmitSorted(batch);
+            if (guides) GuidesOverMesh(draw, main, toggles);
 
             for (int i = 0; i < frame.Markers.Count; i++)
                 if (toggles.Shows(frame.Markers[i].Kind))
@@ -113,6 +145,9 @@ namespace VRMR.Render
             if (frame.OverlayRight.Length > 0)
                 atlas.Draw(batch, Chars(frame.OverlayRight), new Vector2(w - 10, 8), theme.OverlaySize, theme.TextDim,
                     TextAlign.Right, true);
+            if (toggles.Info) Info(draw, frame, toggles);
+            if (toggles.AxisGizmo)
+                NavGizmo.Draw(batch, atlas, cam, theme, toggles.NavTop, toggles.NavHot, toggles.NavOver);
             if (frame.Recording)
                 batch.RoundRect(new Vector2(2, 2), new Vector2(w - 2, h - 2), 0, Rgba.Transparent,
                     theme.Record.WithAlpha(160), 2f);
@@ -136,15 +171,15 @@ namespace VRMR.Render
 
         void Grid(VectorBatch batch)
         {
-            const float ext = 6f, step = 0.5f;
+            const float ext = GridExtent, step = GridStep;
             var target = _cam.Target;
             float cx = MathF.Round(target.x / step) * step, cz = MathF.Round(target.z / step) * step;
             for (float k = -ext; k <= ext + 1e-3f; k += step)
             {
-                bool major = MathF.Abs(MathF.IEEERemainder(cx + k, 2f)) < 1e-3f;
+                bool major = MathF.Abs(MathF.IEEERemainder(cx + k, GridMajorStep)) < 1e-3f;
                 FloorLine(batch, new Vec3(cx + k, 0, cz - ext), new Vec3(cx + k, 0, cz + ext),
                     major ? _theme.GridMajor : _theme.GridMinor, Px);
-                major = MathF.Abs(MathF.IEEERemainder(cz + k, 2f)) < 1e-3f;
+                major = MathF.Abs(MathF.IEEERemainder(cz + k, GridMajorStep)) < 1e-3f;
                 FloorLine(batch, new Vec3(cx - ext, 0, cz + k), new Vec3(cx + ext, 0, cz + k),
                     major ? _theme.GridMajor : _theme.GridMinor, Px);
             }
@@ -174,6 +209,362 @@ namespace VRMR.Render
 
             batch.Polygon(_poly.AsSpan(0, n), _theme.PlayAreaFill);
             for (int i = 0; i < n; i++) batch.Line(_poly[i], _poly[(i + 1) % n], _theme.PlayAreaLine, 1.5f);
+        }
+
+        // ---------------------------------------------------------------- guides
+
+        /// <summary>The actor's size against an adult's (hips to head 0.6 m): guide shapes scale with it.</summary>
+        static float BodySize(ActorView a)
+        {
+            var layout = SkeletonLayout.For(a.Profile);
+            if (layout.Hips < 0 || layout.Head < 0) return 1f;
+            return MathX.Clamp((a.NodePos[layout.Head] - a.NodePos[layout.Hips]).Length / 0.6f, 0.25f, 4f);
+        }
+
+        static Vec3 OnFloor(Vec3 p)
+        {
+            return new Vec3(p.x, 0, p.z);
+        }
+
+        static Vec3 Heading(float degrees)
+        {
+            float r = degrees * MathX.Deg2Rad;
+            return new Vec3(MathF.Sin(r), 0, MathF.Cos(r));
+        }
+
+        /// <summary>A circle on the floor into <see cref="_ring" />; false when part of it is behind the camera.</summary>
+        bool FloorCircle(Vec3 center, float radius)
+        {
+            return HitTest.WorldCircle(_cam, OnFloor(center), Vec3.Up, radius, _ring);
+        }
+
+        /// <summary>Floor points into <see cref="_poly" />; false when one is behind the camera.</summary>
+        bool FloorPolygon(ReadOnlySpan<Vec3> points)
+        {
+            for (int i = 0; i < points.Length; i++)
+                if (!_cam.Project(OnFloor(points[i]), out _poly[i]))
+                    return false;
+            return true;
+        }
+
+        void RingOutline(VectorBatch batch, Rgba color, float width, bool dashed)
+        {
+            for (int i = 1; i < RingPoints; i += dashed ? 2 : 1) batch.Line(_ring[i - 1], _ring[i], color, width);
+        }
+
+        /// <summary>Contact rings, balance area, facing arrow and the centre of mass's floor mark: the mesh covers them.</summary>
+        void FloorGuides(VectorBatch batch, ActorView a, in ViewToggles t)
+        {
+            var g = a.Guides;
+            float size = BodySize(a);
+            if (t.Balance) Balance(batch, g, size);
+            if (t.Contacts)
+            {
+                Foot(batch, g.Left, _theme.BoneLeft, size);
+                Foot(batch, g.Right, _theme.BoneRight, size);
+            }
+
+            int hips = SkeletonLayout.For(a.Profile).Hips;
+            if (t.Facing && hips >= 0) FacingArrow(batch, a.NodePos[hips], g.Facing, size);
+            if (t.CenterOfMass)
+            {
+                var c = OnFloor(g.CenterOfMass);
+                float arm = 0.06f * size;
+                if (FloorCircle(c, 0.04f * size)) RingOutline(batch, _theme.GuideAccent, 1.3f, false);
+                FloorLine(batch, c - Vec3.Right * arm, c + Vec3.Right * arm, _theme.GuideAccent, 1.3f);
+                FloorLine(batch, c - Vec3.Forward * arm, c + Vec3.Forward * arm, _theme.GuideAccent, 1.3f);
+            }
+        }
+
+        /// <summary>A ring under the foot: filled while planted, dashed while lifted, red below the floor, with its slide.</summary>
+        void Foot(VectorBatch batch, in FootGuide f, Rgba limb, float size)
+        {
+            if (!FloorCircle((f.Ankle + f.Toe) * 0.5f, 0.16f * size)) return;
+            bool under = f.Height < -UnderFloor;
+            var color = under ? _theme.GuideAlert : limb;
+            float on = under ? 1 : MathX.Clamp01(f.Contact);
+            if (on > 0) batch.Polygon(_ring, color.WithAlpha((byte)(70 * on)));
+            if (on >= 0.5f) RingOutline(batch, color, 1.8f, false);
+            else RingOutline(batch, color.WithAlpha(140), 1.2f, true);
+            if (!under && f.Slide >= SlideShown)
+                FloorLine(batch, OnFloor(f.SlideFrom), OnFloor(f.Ankle),
+                    f.Slide >= SlideWarn ? _theme.GuideWarning : _theme.TextDim, 2f);
+        }
+
+        /// <summary>An arrow on the floor from below the hips along the facing: a shaft and a head (each convex).</summary>
+        void FacingArrow(VectorBatch batch, Vec3 hips, float facing, float size)
+        {
+            var f = Heading(facing);
+            var r = new Vec3(f.z, 0, -f.x);
+            var o = OnFloor(hips);
+            float length = 0.4f * size, head = 0.11f * size, half = 0.055f * size, shaft = 0.013f * size;
+            var neck = o + f * (length - head);
+            var color = _theme.GuideAccent.WithAlpha(230);
+            Span<Vec3> p = stackalloc Vec3[4];
+            p[0] = o - r * shaft;
+            p[1] = neck - r * shaft;
+            p[2] = neck + r * shaft;
+            p[3] = o + r * shaft;
+            if (FloorPolygon(p)) batch.Polygon(_poly.AsSpan(0, 4), color);
+            p[0] = o + f * length;
+            p[1] = neck + r * half;
+            p[2] = neck - r * half;
+            if (FloorPolygon(p[..3])) batch.Polygon(_poly.AsSpan(0, 3), color);
+        }
+
+        /// <summary>The outline of the planted feet, green while the centre of mass is over it and amber when not.</summary>
+        void Balance(VectorBatch batch, in ActorGuides g, float size)
+        {
+            Span<Vector2> points = stackalloc Vector2[8];
+            int n = 0;
+            AddSole(g.Left, g.Facing, size, points, ref n);
+            AddSole(g.Right, g.Facing, size, points, ref n);
+            if (n < 3) return;
+            Span<Vector2> hull = stackalloc Vector2[16];
+            int h = ConvexHull(points[..n], hull);
+            if (h < 3) return;
+            Span<Vec3> floor = stackalloc Vec3[h];
+            for (int i = 0; i < h; i++) floor[i] = new Vec3(hull[i].X, 0, hull[i].Y);
+            if (!FloorPolygon(floor)) return;
+            var com = new Vector2(g.CenterOfMass.x, g.CenterOfMass.z);
+            var color = InsideConvex(hull[..h], com) ? _theme.GuideGood : _theme.GuideWarning;
+            batch.Polygon(_poly.AsSpan(0, h), color.WithAlpha(40));
+            for (int i = 0; i < h; i++) batch.Line(_poly[i], _poly[(i + 1) % h], color.WithAlpha(200), 1.3f);
+        }
+
+        /// <summary>The four corners of a planted foot's sole on the floor (x, z).</summary>
+        static void AddSole(in FootGuide f, float facing, float size, Span<Vector2> points, ref int n)
+        {
+            if (f.Contact < 0.5f) return;
+            var along = OnFloor(f.Toe - f.Ankle);
+            var dir = along.Length > 0.02f * size ? along.Normalized : Heading(facing);
+            var side = new Vec3(dir.z, 0, -dir.x);
+            Vec3 heel = OnFloor(f.Ankle) - dir * (0.05f * size), toe = OnFloor(f.Toe);
+            Vec3 a = heel + side * (0.045f * size), b = heel - side * (0.045f * size);
+            Vec3 c = toe - side * (0.04f * size), d = toe + side * (0.04f * size);
+            points[n++] = new Vector2(a.x, a.z);
+            points[n++] = new Vector2(b.x, b.z);
+            points[n++] = new Vector2(c.x, c.z);
+            points[n++] = new Vector2(d.x, d.z);
+        }
+
+        static float Cross(Vector2 o, Vector2 a, Vector2 b)
+        {
+            return (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        }
+
+        /// <summary>The hull's point order: by x, then by y.</summary>
+        static bool Before(Vector2 a, Vector2 b)
+        {
+            return a.X < b.X || (a.X == b.X && a.Y < b.Y);
+        }
+
+        /// <summary>
+        ///     The convex hull of a few points (monotone chain, sorting the points in place) into hull, which needs room for
+        ///     twice as many points; returns the hull's point count.
+        /// </summary>
+        internal static int ConvexHull(Span<Vector2> points, Span<Vector2> hull)
+        {
+            for (int i = 1; i < points.Length; i++)
+            {
+                for (int j = i; j > 0 && Before(points[j], points[j - 1]); j--)
+                    (points[j], points[j - 1]) = (points[j - 1], points[j]);
+            }
+
+            int k = 0;
+            for (int i = 0; i < points.Length; i++)
+            {
+                while (k >= 2 && Cross(hull[k - 2], hull[k - 1], points[i]) <= 0) k--;
+                hull[k++] = points[i];
+            }
+
+            for (int i = points.Length - 2, lower = k + 1; i >= 0; i--)
+            {
+                while (k >= lower && Cross(hull[k - 2], hull[k - 1], points[i]) <= 0) k--;
+                hull[k++] = points[i];
+            }
+
+            return Math.Max(0, k - 1);
+        }
+
+        /// <summary>True when p lies inside a convex polygon given in either winding.</summary>
+        internal static bool InsideConvex(ReadOnlySpan<Vector2> polygon, Vector2 p)
+        {
+            int sign = 0;
+            for (int i = 0; i < polygon.Length; i++)
+            {
+                var a = polygon[i];
+                var b = polygon[(i + 1) % polygon.Length];
+                float c = (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+                if (c == 0) continue;
+                if (sign == 0) sign = Math.Sign(c);
+                else if (Math.Sign(c) != sign) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>The main actor's floor path (solid behind the playhead, dashed ahead), its ticks and footprints.</summary>
+        void MotionPath(VectorBatch batch, ViewFrame frame)
+        {
+            Span<Vec3> sole = stackalloc Vec3[12];
+            foreach (var fp in frame.Footprints)
+            {
+                var f = Heading(fp.Yaw);
+                var r = new Vec3(f.z, 0, -f.x);
+                var c = fp.Pos + f * 0.06f;
+                for (int i = 0; i < sole.Length; i++)
+                {
+                    float a = i * MathF.PI * 2 / sole.Length;
+                    sole[i] = c + f * (MathF.Cos(a) * 0.11f) + r * (MathF.Sin(a) * 0.045f);
+                }
+
+                if (FloorPolygon(sole))
+                    batch.Polygon(_poly.AsSpan(0, sole.Length),
+                        (fp.Right ? _theme.BoneRight : _theme.BoneLeft).WithAlpha((byte)(70 * MathX.Clamp01(fp.Alpha))));
+            }
+
+            var path = frame.Path;
+            int n = path.Count, now = MathX.Clamp(frame.PathNow, 0, Math.Max(0, n - 1));
+            float back = Math.Max(1, now), ahead = Math.Max(1, n - 1 - now);
+            for (int i = 1; i < n; i++)
+            {
+                bool future = i > now;
+                if (future && i % 2 == 0) continue; // dashed: every other segment
+                float k = future ? (i - now) / ahead : (now - i) / back;
+                FloorLine(batch, OnFloor(path[i - 1]), OnFloor(path[i]),
+                    _theme.GuidePath.WithAlpha((byte)(210 * (1 - 0.75f * MathX.Clamp01(k)))), future ? 1.4f : 1.8f);
+            }
+
+            if (frame.PathTick <= 0) return;
+            for (int i = now % frame.PathTick; i < n; i += frame.PathTick)
+            {
+                if (i == now || !_cam.Project(OnFloor(path[i]), out var s)) continue;
+                float k = i > now ? (i - now) / ahead : (now - i) / back;
+                batch.Disc(s, 2.4f, _theme.GuidePath.WithAlpha((byte)(220 * (1 - 0.7f * MathX.Clamp01(k)))));
+            }
+        }
+
+        /// <summary>What shows through the mesh: the centre of mass with its plumb line, and the feet's slide and depth.</summary>
+        void GuidesOverMesh(SceneDraw draw, ActorView a, in ViewToggles t)
+        {
+            var g = a.Guides;
+            if (t.CenterOfMass) CenterOfMassMark(draw.Batch, g.CenterOfMass);
+            if (!t.Contacts) return;
+            float size = BodySize(a);
+            FootLabel(draw, g.Left, g.Right, size);
+            FootLabel(draw, g.Right, g.Left, size);
+        }
+
+        /// <summary>The usual centre-of-mass symbol (a circle with two filled quarters) and a dashed line to the floor.</summary>
+        void CenterOfMassMark(VectorBatch batch, Vec3 com)
+        {
+            if (!_cam.Project(com, out var s)) return;
+            var accent = _theme.GuideAccent;
+            if (_cam.Segment(com, OnFloor(com), out var pa, out var pb, out _))
+                batch.Line(pa, pb, accent.WithAlpha(200), 1.2f, LineDash.Dash);
+            const float r = 6.5f;
+            batch.Disc(s, r + 1, _theme.Background);
+            Span<Vector2> pie = stackalloc Vector2[8];
+            for (int quarter = 0; quarter < 4; quarter += 2)
+            {
+                pie[0] = s;
+                for (int k = 0; k < 7; k++)
+                {
+                    float angle = (quarter * 90 + k * 15) * MathX.Deg2Rad;
+                    pie[k + 1] = s + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * r;
+                }
+
+                batch.Polygon(pie, accent);
+            }
+
+            batch.Ring(s, r, accent, 1.5f);
+        }
+
+        /// <summary>
+        ///     Beside a foot's ring, on the side away from the other foot: how deep it is below the floor, or how far it slid
+        ///     while planted.
+        /// </summary>
+        void FootLabel(SceneDraw draw, in FootGuide f, in FootGuide other, float bodySize)
+        {
+            bool under = f.Height < -UnderFloor;
+            if (!under && f.Slide < SlideShown) return;
+            var centre = OnFloor((f.Ankle + f.Toe) * 0.5f);
+            if (!_cam.Project(centre, out var s)) return;
+            var away = _cam.Project(OnFloor((other.Ankle + other.Toe) * 0.5f), out var o) ? s - o : Vector2.UnitY;
+            away = away.LengthSquared() > 1 ? Vector2.Normalize(away) : Vector2.UnitY;
+            var text = Centimetres(under ? f.Height : f.Slide);
+            var color = under ? _theme.GuideAlert : f.Slide >= SlideWarn ? _theme.GuideWarning : _theme.TextDim;
+            var batch = draw.Batch;
+            var size = draw.Atlas.Measure(text, _theme.LabelSize, batch.Scale, true);
+            float ring = 0.16f * bodySize * _cam.Scale(Math.Max(0.05f, _cam.Depth(centre)));
+            var mid = s + away * (ring + size.X * 0.5f + 8);
+            var at = new Vector2(MathF.Floor(mid.X), MathF.Floor(mid.Y - size.Y * 0.5f));
+            batch.RoundRect(new Vector2(at.X - size.X * 0.5f - 5, at.Y - 2),
+                new Vector2(at.X + size.X * 0.5f + 5, at.Y + size.Y + 2), 4, _theme.Background.WithAlpha(210),
+                Rgba.Transparent);
+            draw.Atlas.Draw(batch, text, at, _theme.LabelSize, color, TextAlign.Center, true);
+        }
+
+        /// <summary>A length in metres as "1.6 cm" or "−1.6 cm", in a reused buffer.</summary>
+        ReadOnlySpan<char> Centimetres(float metres)
+        {
+            var span = _text.AsSpan();
+            int n = 0;
+            if (metres < 0) span[n++] = '−';
+            Math.Abs(metres * 100).TryFormat(span[n..], out int written, "0.0", CultureInfo.InvariantCulture);
+            n += written;
+            " cm".AsSpan().CopyTo(span[n..]);
+            return span[..(n + 3)];
+        }
+
+        /// <summary>
+        ///     The view info under the corner status: the view's name, the frame, where the main actor is and how it moves,
+        ///     and the grid spacing.
+        /// </summary>
+        void Info(SceneDraw draw, ViewFrame frame, in ViewToggles t)
+        {
+            var batch = draw.Batch;
+            var atlas = draw.Atlas;
+            var at = new Vector2(10, t.InfoTop);
+            string name = ViewNames[MathX.Clamp((int)t.View, 0, ViewNames.Length - 1)];
+            atlas.Draw(batch, name, at, _theme.OverlaySize, _theme.Text);
+            at.Y += atlas.Measure(name, _theme.OverlaySize, batch.Scale).Y;
+
+            // appended piece by piece: interpolated strings box their numbers until the JIT has optimised them
+            const string signed = "+0.00;−0.00;0.00";
+            var b = _info;
+            b.Clear();
+            if (frame.InfoFrame >= 0)
+                b.Append("Frame ").Append(frame.InfoFrame).Append(" / ").Append(frame.InfoLastFrame).Append('\n');
+            var a = frame.Main;
+            if (a != null && a.Guides.Valid)
+            {
+                var g = a.Guides;
+                int hips = SkeletonLayout.For(a.Profile).Hips;
+                if (hips >= 0)
+                {
+                    var h = a.NodePos[hips];
+                    Number(b.Append("X "), h.x, signed);
+                    Number(b.Append("  Z "), h.z, signed).Append(" m   ");
+                }
+
+                Number(b.Append("Facing "), g.Facing, "0;−0;0").Append("°\n");
+                if (!float.IsNaN(g.Speed)) Number(b, g.Speed, "0.00").Append(" m/s   ");
+                Number(b.Append("CoM "), g.CenterOfMass.y, "0.00").Append(" m\n");
+            }
+
+            Number(b.Append("Grid "), GridStep, "0.##");
+            Number(b.Append(" / "), GridMajorStep, "0.##").Append(" m");
+            atlas.Draw(batch, Chars(b), at, _theme.OverlaySize, _theme.TextDim, TextAlign.Left, true);
+        }
+
+        static StringBuilder Number(StringBuilder b, float value, string format)
+        {
+            Span<char> digits = stackalloc char[24];
+            return value.TryFormat(digits, out int n, format, CultureInfo.InvariantCulture)
+                ? b.Append(digits[..n])
+                : b;
         }
 
         // ---------------------------------------------------------------- sorted items

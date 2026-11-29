@@ -33,6 +33,57 @@ namespace VRMR.Render
         public readonly bool IsDevice => Kind >= MarkerKind.Headset;
     }
 
+    /// <summary>One foot of <see cref="ActorGuides" />.</summary>
+    public struct FootGuide
+    {
+        /// <summary>World positions of the ankle and the toes (the toes equal the ankle on an avatar without toes).</summary>
+        public Vec3 Ankle, Toe;
+
+        /// <summary>1 while the foot is planted, 0 while it is lifted, between while a contact fades out.</summary>
+        public float Contact;
+
+        /// <summary>Height of the sole above the floor in metres; negative below it.</summary>
+        public float Height;
+
+        /// <summary>How far a planted foot has moved along the floor since it touched down, in metres.</summary>
+        public float Slide;
+
+        /// <summary>Where the ankle touched down (meaningful while <see cref="Slide" /> is above 0).</summary>
+        public Vec3 SlideFrom;
+    }
+
+    /// <summary>Analysis drawn over an actor: its feet, centre of mass and facing, and numbers for the view info.</summary>
+    public struct ActorGuides
+    {
+        /// <summary>False draws no guides for the actor.</summary>
+        public bool Valid;
+
+        public Vec3 CenterOfMass;
+
+        /// <summary>Facing in degrees about +Y; 0 faces +Z.</summary>
+        public float Facing;
+
+        /// <summary>Speed along the floor in metres per second; NaN when unknown.</summary>
+        public float Speed;
+
+        public FootGuide Left, Right;
+    }
+
+    /// <summary>Where a foot was planted, drawn along the motion path.</summary>
+    public struct Footprint
+    {
+        /// <summary>The ankle's place on the floor.</summary>
+        public Vec3 Pos;
+
+        /// <summary>The foot's heading in degrees about +Y.</summary>
+        public float Yaw;
+
+        public bool Right;
+
+        /// <summary>How strongly it shows, 0 to 1.</summary>
+        public float Alpha;
+    }
+
     /// <summary>How an actor is drawn.</summary>
     public enum ActorStyle
     {
@@ -97,6 +148,9 @@ namespace VRMR.Render
         /// <summary>Colour of a <see cref="ActorStyle.Figure" />.</summary>
         public Rgba FigureColor;
 
+        /// <summary>Feet, centre of mass and facing, drawn for the main actor when the view's guide toggles say so.</summary>
+        public ActorGuides Guides;
+
         /// <summary>Per <see cref="MeshModel.Parts" /> index, true hides that part; null shows all.</summary>
         public bool[] HiddenParts;
 
@@ -134,6 +188,7 @@ namespace VRMR.Render
             Scale = 1f;
             Style = ActorStyle.Full;
             FigureColor = default;
+            Guides = default;
             HiddenParts = null;
             Face.Bind(model);
         }
@@ -157,14 +212,26 @@ namespace VRMR.Render
         /// <summary>Corners of the play area on the floor; empty for none.</summary>
         public readonly List<Vec3> PlayArea = new();
 
+        /// <summary>Contacts along the motion path.</summary>
+        public readonly List<Footprint> Footprints = new();
+
+        /// <summary>The main actor's path on the floor, oldest first; the points after <see cref="PathNow" /> lie ahead.</summary>
+        public readonly List<Vec3> Path = new();
+
         readonly List<ActorView> _actors = new();
         readonly List<ActorView> _pool = new();
 
         /// <summary>Shown in the centre when the frame has no actor and no device.</summary>
         public string EmptyText;
 
+        /// <summary>The frame number and the last frame shown in the view info; -1 shows none.</summary>
+        public int InfoFrame = -1, InfoLastFrame;
+
         /// <summary>Index of the actor the camera follows and frames.</summary>
         public int MainActor;
+
+        /// <summary>Index in <see cref="Path" /> of the playhead, and the points between two tick marks (0 for none).</summary>
+        public int PathNow, PathTick;
 
         /// <summary>Draws the recording frame around the view.</summary>
         public bool Recording;
@@ -202,6 +269,11 @@ namespace VRMR.Render
             MainActor = 0;
             Markers.Clear();
             PlayArea.Clear();
+            Path.Clear();
+            PathNow = PathTick = 0;
+            Footprints.Clear();
+            InfoFrame = -1;
+            InfoLastFrame = 0;
             Overlay.Clear();
             OverlayRight.Clear();
             EmptyText = null;

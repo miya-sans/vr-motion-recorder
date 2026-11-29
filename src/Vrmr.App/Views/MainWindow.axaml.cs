@@ -78,6 +78,8 @@ namespace VRMR.App.Views
                 if (what == nameof(VRMR.Settings.PreviewHiddenMeshes)) View.SceneChanged();
             };
             shell.Takes.AttachView(View);
+            // the view info starts under the status text (several lines while live) and the library button
+            ViewStatus.SizeChanged += (_, e) => View.InfoTop = Math.Max(36, e.NewSize.Height + 14);
             var settings = new SettingsPage { DataContext = shell.SettingsPage };
             settings.FindControl<ContentControl>("CalibrationDefaultsHost").Content = new CalibrationSettingsView
                 { DataContext = shell.CalibrationDefaults };
@@ -318,6 +320,17 @@ namespace VRMR.App.Views
                         return;
                     case Key.Y:
                         takes.RedoCommand.Execute(null);
+                        e.Handled = true;
+                        return;
+                    case Key.NumPad1:
+                    case Key.NumPad3:
+                    case Key.NumPad7:
+                        takes.SetView(e.Key switch
+                        {
+                            Key.NumPad1 => VRMR.Render.ViewPreset.Back,
+                            Key.NumPad3 => VRMR.Render.ViewPreset.Left,
+                            _ => VRMR.Render.ViewPreset.Bottom
+                        });
                         e.Handled = true;
                         return;
                 }

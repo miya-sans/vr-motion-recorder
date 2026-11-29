@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -61,6 +62,14 @@ namespace VRMR.App.Controls
             base.OnPropertyChanged(change);
             if (change.Property == AvailableProperty) PseudoClasses.Set(":unavailable", !Available);
         }
+    }
+
+    /// <summary>A view chip that opens its flyout instead of switching; bind IsChecked to show whether any of its options is on.</summary>
+    public class MenuChip : ToggleChip
+    {
+        protected override Type StyleKeyOverride => typeof(ToggleChip);
+
+        protected override void Toggle() { }
     }
 
     static class AccessibleNames

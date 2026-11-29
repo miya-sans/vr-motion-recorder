@@ -25,6 +25,16 @@ namespace VRMR.Render
         public Rgba GridMajor = new(44, 47, 58);
         public Rgba GridMinor = new(34, 36, 44);
 
+        /// <summary>
+        ///     The guides: centre of mass and facing (accent), a balanced pose (good), a planted foot that slides (warning),
+        ///     a foot below the floor (alert) and the motion path.
+        /// </summary>
+        public Rgba GuideAccent = new(110, 168, 255),
+            GuideGood = new(86, 206, 132),
+            GuideWarning = new(240, 186, 80),
+            GuideAlert = new(240, 72, 72),
+            GuidePath = new(148, 152, 166);
+
         /// <summary>The line in the bottom-right corner while the pointer is over the view; null or empty for none.</summary>
         public string HintText = "drag: orbit   right-drag: pan   wheel: zoom   double-click: frame";
 

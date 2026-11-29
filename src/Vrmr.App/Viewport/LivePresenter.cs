@@ -9,6 +9,7 @@ namespace VRMR.App.Viewport
     /// </summary>
     public sealed class LivePresenter
     {
+        readonly PoseGuides _guides = new();
         readonly LiveService _live;
         readonly LiveHumrMap _map = new();
         bool _framedDevices;
@@ -162,6 +163,7 @@ namespace VRMR.App.Viewport
             if (!_live.CaptureOn) steamVr = "Live sources are off (started with --no-capture)";
             scene.Overlay = head + (info.Length > 0 ? "\n" + info : "") + "\n" + steamVr;
             scene.OverlayRight = _live.WornAvatar;
+            _guides.ShowLive(scene, view.Options, now);
             view.SceneChanged();
         }
 

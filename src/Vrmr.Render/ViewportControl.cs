@@ -59,6 +59,33 @@ namespace VRMR.Render
         public static readonly StyledProperty<bool> FollowProperty =
             AvaloniaProperty.Register<ViewportControl, bool>(nameof(Follow), true);
 
+        public static readonly StyledProperty<bool> ShowContactsProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowContacts));
+
+        public static readonly StyledProperty<bool> ShowCenterOfMassProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowCenterOfMass));
+
+        public static readonly StyledProperty<bool> ShowBalanceProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowBalance));
+
+        public static readonly StyledProperty<bool> ShowFacingProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowFacing));
+
+        public static readonly StyledProperty<bool> ShowPathProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowPath));
+
+        public static readonly StyledProperty<bool> ShowInfoProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowInfo));
+
+        public static readonly StyledProperty<bool> ShowAxisGizmoProperty =
+            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowAxisGizmo), true);
+
+        public static readonly StyledProperty<double> InfoTopProperty =
+            AvaloniaProperty.Register<ViewportControl, double>(nameof(InfoTop), 8.0);
+
+        public static readonly StyledProperty<double> AxisGizmoTopProperty =
+            AvaloniaProperty.Register<ViewportControl, double>(nameof(AxisGizmoTop), 8.0);
+
         public static readonly StyledProperty<int> MsaaProperty =
             AvaloniaProperty.Register<ViewportControl, int>(nameof(Msaa));
 
@@ -82,9 +109,13 @@ namespace VRMR.Render
         readonly Stack<ViewFrame> _pool = new();
         Action<ViewportImage> _capture;
         Drag _drag;
-        Vector2 _last;
+        Vector2 _last, _pressedAt;
         double _lastDrawTime = double.NaN;
-        bool _pointerOver, _displayFrameQueued, _settling, _tickFailed;
+
+        /// <summary>The axis gizmo's axis under the pointer, and the one pressed (a click on it picks a view); -1 for none.</summary>
+        int _navHot = -1, _navPressed = -1;
+
+        bool _navOver, _pointerOver, _displayFrameQueued, _settling, _tickFailed;
         SceneRenderer _renderer;
         IViewportTool _tool;
         TopLevel _top;
@@ -131,8 +162,55 @@ namespace VRMR.Render
         /// <summary>Show the mouse hint while the pointer is over the view or the view is empty.</summary>
         public bool ShowHint { get => GetValue(ShowHintProperty); set => SetValue(ShowHintProperty, value); }
 
-        /// <summary>Keep the camera's target over the main actor's hips. Panning switches it off.</summary>
+        /// <summary>Keep the camera's target over the main actor's hips. Panning switches it off, framing the actor on.</summary>
         public bool Follow { get => GetValue(FollowProperty); set => SetValue(FollowProperty, value); }
+
+        /// <summary>Guides of the main actor: a ring under each foot, filled while it is planted (<see cref="ActorGuides" />).</summary>
+        public bool ShowContacts
+        {
+            get => GetValue(ShowContactsProperty);
+            set => SetValue(ShowContactsProperty, value);
+        }
+
+        /// <summary>The main actor's centre of mass, with a line down to the floor.</summary>
+        public bool ShowCenterOfMass
+        {
+            get => GetValue(ShowCenterOfMassProperty);
+            set => SetValue(ShowCenterOfMassProperty, value);
+        }
+
+        /// <summary>The outline of the planted feet, tinted by whether the centre of mass is over it.</summary>
+        public bool ShowBalance
+        {
+            get => GetValue(ShowBalanceProperty);
+            set => SetValue(ShowBalanceProperty, value);
+        }
+
+        /// <summary>An arrow on the floor in the direction the main actor faces.</summary>
+        public bool ShowFacing { get => GetValue(ShowFacingProperty); set => SetValue(ShowFacingProperty, value); }
+
+        /// <summary>The frame's motion path and footprints (<see cref="ViewFrame.Path" />).</summary>
+        public bool ShowPath { get => GetValue(ShowPathProperty); set => SetValue(ShowPathProperty, value); }
+
+        /// <summary>The view info: the view's name, the frame, the main actor's position, facing and speed, the grid.</summary>
+        public bool ShowInfo { get => GetValue(ShowInfoProperty); set => SetValue(ShowInfoProperty, value); }
+
+        /// <summary>The axis gizmo in the top-right corner: a click on an axis looks from that side.</summary>
+        public bool ShowAxisGizmo
+        {
+            get => GetValue(ShowAxisGizmoProperty);
+            set => SetValue(ShowAxisGizmoProperty, value);
+        }
+
+        /// <summary>Top of the view info, in device-independent pixels (below what the host puts in that corner).</summary>
+        public double InfoTop { get => GetValue(InfoTopProperty); set => SetValue(InfoTopProperty, value); }
+
+        /// <summary>Top of the axis gizmo, in device-independent pixels (below what the host puts in that corner).</summary>
+        public double AxisGizmoTop
+        {
+            get => GetValue(AxisGizmoTopProperty);
+            set => SetValue(AxisGizmoTopProperty, value);
+        }
 
         /// <summary>Multisampling of the mesh: 0 (off, the default: the preview shares the GPU with VR), 2, 4 or 8.</summary>
         public int Msaa { get => GetValue(MsaaProperty); set => SetValue(MsaaProperty, value); }
@@ -200,6 +278,9 @@ namespace VRMR.Render
         /// <summary>Raised after the user or <see cref="FrameAll" /> moved the camera.</summary>
         public event Action CameraChanged;
 
+        /// <summary>Raised when <see cref="Follow" /> changed (panning switches it off, framing the actor on).</summary>
+        public event Action FollowChanged;
+
         /// <summary>Draws over the scene for every frame, without taking input.</summary>
         public event Action<ViewportControl, OverlayList> DrawOverlay;
 
@@ -251,10 +332,18 @@ namespace VRMR.Render
                     QueueDisplayFrame();
                 }
             }
+            else if (p == FollowProperty)
+            {
+                RequestFrame();
+                FollowChanged?.Invoke();
+            }
             else if (p == ShowMeshProperty || p == ShowSkeletonProperty || p == ShowDevicesProperty ||
                      p == ShowHeadsetProperty || p == ShowPlayAreaProperty
-                     || p == ShowBaseStationsProperty || p == ShowHintProperty || p == FollowProperty ||
-                     p == MsaaProperty || p == ViewThemeProperty)
+                     || p == ShowBaseStationsProperty || p == ShowHintProperty ||
+                     p == MsaaProperty || p == ViewThemeProperty || p == ShowContactsProperty ||
+                     p == ShowCenterOfMassProperty || p == ShowBalanceProperty || p == ShowFacingProperty ||
+                     p == ShowPathProperty || p == ShowInfoProperty || p == ShowAxisGizmoProperty ||
+                     p == InfoTopProperty || p == AxisGizmoTopProperty)
                 RequestFrame();
         }
 
@@ -350,8 +439,25 @@ namespace VRMR.Render
             var theme = ThemeNow;
             var toggles = new ViewToggles
             {
-                Mesh = ShowMesh, Skeleton = ShowSkeleton, Devices = ShowDevices, Headset = ShowHeadset,
-                PlayArea = ShowPlayArea, BaseStations = ShowBaseStations, Hint = ShowHint
+                Mesh = ShowMesh,
+                Skeleton = ShowSkeleton,
+                Devices = ShowDevices,
+                Headset = ShowHeadset,
+                PlayArea = ShowPlayArea,
+                BaseStations = ShowBaseStations,
+                Hint = ShowHint,
+                Contacts = ShowContacts,
+                CenterOfMass = ShowCenterOfMass,
+                Balance = ShowBalance,
+                Facing = ShowFacing,
+                Path = ShowPath,
+                Info = ShowInfo,
+                AxisGizmo = ShowAxisGizmo,
+                View = View,
+                InfoTop = (float)InfoTop,
+                NavTop = (float)AxisGizmoTop,
+                NavHot = _navHot,
+                NavOver = _navOver
             };
 
             Camera.SetViewport((float)Bounds.Width, (float)Bounds.Height);
@@ -435,7 +541,8 @@ namespace VRMR.Render
 
         /// <summary>
         ///     Switches to a view: Front looks along -Z (at the front of an avatar facing +Z), Side at its right side, Top
-        ///     straight down with forward up. Perspective goes back to the orbit angle used before.
+        ///     straight down with forward up; Back, Left and Bottom from the opposite sides. Perspective goes back to the
+        ///     orbit angle used before.
         /// </summary>
         public void SetView(ViewPreset view)
         {
@@ -448,19 +555,32 @@ namespace VRMR.Render
 
             View = view;
             Camera.Orthographic = view != ViewPreset.Perspective;
-            switch (view)
+            if (view == ViewPreset.Perspective) Camera.LookFrom(_perspYaw, _perspPitch);
+            else
             {
-                case ViewPreset.Front: Camera.LookFrom(0, 0); break;
-                case ViewPreset.Side: Camera.LookFrom(90, 0); break;
-                case ViewPreset.Top: Camera.LookFrom(180, 90); break;
-                default: Camera.LookFrom(_perspYaw, _perspPitch); break;
+                (float yaw, float pitch) = PresetAngles(view);
+                Camera.LookFrom(yaw, pitch);
             }
 
             ViewChanged?.Invoke();
             OnCameraChanged();
         }
 
-        /// <summary>Frames the main actor, or every device when there is none.</summary>
+        /// <summary>Heading and elevation in degrees a parallel view looks from (Top with forward up).</summary>
+        internal static (float yaw, float pitch) PresetAngles(ViewPreset view)
+        {
+            return view switch
+            {
+                ViewPreset.Side => (90, 0),
+                ViewPreset.Top => (180, 90),
+                ViewPreset.Back => (180, 0),
+                ViewPreset.Left => (-90, 0),
+                ViewPreset.Bottom => (0, -90),
+                _ => (0, 0)
+            };
+        }
+
+        /// <summary>Frames the main actor and follows it again, or frames every device when there is no actor.</summary>
         public void FrameAll()
         {
             var actor = Frame.Main;
@@ -470,9 +590,30 @@ namespace VRMR.Render
                 var h = actor.NodePos[layout.Hips];
                 Camera.Target = new Vec3(h.x, Math.Max(0.4f, layout.EyeHeight * 0.55f), h.z);
                 Camera.Distance = Math.Max(1.2f, layout.EyeHeight * 2.6f);
+                Follow = true;
                 OnCameraChanged();
             }
             else FrameDevices();
+        }
+
+        /// <summary>A click on an axis of the gizmo: the view from that side, or from the other side when it already is.</summary>
+        void LookAlongAxis(int axis)
+        {
+            var view = NavGizmo.Preset(axis);
+            SetView(view == View ? NavGizmo.Opposite(view) : view);
+        }
+
+        /// <summary>Tracks which part of the axis gizmo the pointer is over; true while it is over the gizmo.</summary>
+        bool HoverAxisGizmo(Vector2 p)
+        {
+            bool over = ShowAxisGizmo && NavGizmo.Over(Camera, (float)AxisGizmoTop, p);
+            int hot = over ? NavGizmo.Hit(Camera, (float)AxisGizmoTop, p) : -1;
+            if (over == _navOver && hot == _navHot) return over;
+            if ((hot >= 0) != (_navHot >= 0)) Cursor = hot >= 0 ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+            _navOver = over;
+            _navHot = hot;
+            RequestFrame();
+            return over;
         }
 
         /// <summary>
@@ -560,6 +701,17 @@ namespace VRMR.Render
             if (_drag != Drag.None) return; // a second button during a drag
             var button = e.GetCurrentPoint(this).Properties.PointerUpdateKind.GetMouseButton();
             var ev = Pointer(e, button, e.ClickCount);
+            if (button == MouseButton.Left && ShowAxisGizmo && NavGizmo.Over(Camera, (float)AxisGizmoTop, ev.Position))
+            {
+                // the gizmo comes before tools: a click on an axis picks a view, a drag on it orbits
+                _navPressed = NavGizmo.Hit(Camera, (float)AxisGizmoTop, ev.Position);
+                _drag = Drag.Orbit;
+                _last = _pressedAt = ev.Position;
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                return;
+            }
+
             if (_tool != null && _tool.PointerPressed(this, ev))
             {
                 _drag = Drag.Tool;
@@ -587,6 +739,7 @@ namespace VRMR.Render
         {
             base.OnPointerMoved(e);
             var ev = Pointer(e, MouseButton.None);
+            if (_drag == Drag.None && HoverAxisGizmo(ev.Position)) return;
             if (_drag == Drag.Tool || (_drag == Drag.None && _tool != null))
             {
                 _tool?.PointerMoved(this, ev);
@@ -595,6 +748,12 @@ namespace VRMR.Render
             }
 
             if (_drag == Drag.None) return;
+            if (_navPressed >= 0)
+            {
+                // a click on a gizmo axis until the pointer has really moved
+                if (Vector2.Distance(ev.Position, _pressedAt) < 4) return;
+                _navPressed = -1;
+            }
             // the previous view measured drags in device pixels: keep its feel at any display scaling
             float scaling = (float)(_top?.RenderScaling ?? 1.0);
             float dx = (ev.Position.X - _last.X) * scaling, dy = (ev.Position.Y - _last.Y) * scaling;
@@ -626,13 +785,17 @@ namespace VRMR.Render
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             base.OnPointerReleased(e);
+            int axis = _navPressed;
+            _navPressed = -1;
             EndDrag(e, e.InitialPressMouseButton);
             e.Pointer.Capture(null);
+            if (axis >= 0) LookAlongAxis(axis);
         }
 
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
         {
             base.OnPointerCaptureLost(e);
+            _navPressed = -1;
             if (_drag == Drag.Tool)
             {
                 _drag = Drag.None;
@@ -672,6 +835,14 @@ namespace VRMR.Render
         {
             base.OnPointerExited(e);
             _pointerOver = false;
+            if (_navOver || _navHot >= 0)
+            {
+                if (_navHot >= 0) Cursor = Cursor.Default;
+                _navOver = false;
+                _navHot = -1;
+                RequestFrame();
+            }
+
             if (ShowHint) RequestFrame();
         }
 
@@ -690,6 +861,6 @@ namespace VRMR.Render
         enum Drag { None, Orbit, Pan, Tool }
     }
 
-    /// <summary>How the 3D view looks at the scene.</summary>
-    public enum ViewPreset { Perspective, Front, Side, Top }
+    /// <summary>How the 3D view looks at the scene: Side is the right side; Back, Left and Bottom come from the axis gizmo.</summary>
+    public enum ViewPreset { Perspective, Front, Side, Top, Back, Left, Bottom }
 }

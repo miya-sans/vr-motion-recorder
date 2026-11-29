@@ -30,6 +30,10 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] bool _canUndo;
         [ObservableProperty] string _emptyText = "";
         [ObservableProperty] string _emptyTitle = "";
+
+        /// <summary>The camera follows the avatar. Panning switches it off; Frame switches it on again.</summary>
+        [ObservableProperty] bool _follow = true;
+
         bool _framed, _active = true;
         [ObservableProperty] bool _hasBaseStations;
         [ObservableProperty] string _frameText = "";
@@ -65,12 +69,18 @@ namespace VRMR.App.ViewModels
         /// <summary>The view shows the calibration pose of the segment at the playhead instead of the solved pose.</summary>
         [ObservableProperty] bool _showCalibrationPose;
 
+        [ObservableProperty] bool _showBalance;
+        [ObservableProperty] bool _showCenterOfMass;
+        [ObservableProperty] bool _showContacts;
         [ObservableProperty] bool _showDevices;
         [ObservableProperty] bool _showEmpty;
+        [ObservableProperty] bool _showFacing;
         [ObservableProperty] bool _showHeadset;
         [ObservableProperty] bool _showMesh;
+        [ObservableProperty] bool _showPath;
         [ObservableProperty] bool _showPlayArea;
         [ObservableProperty] bool _showSkeleton;
+        [ObservableProperty] bool _showViewInfo;
         [ObservableProperty] bool _solveFailed;
         [ObservableProperty] double _solveProgress;
         [ObservableProperty] string _solveText = "";
@@ -101,8 +111,15 @@ namespace VRMR.App.ViewModels
             _showHeadset = s.ShowHmdModel;
             _showPlayArea = s.ShowPlayArea;
             _showBaseStations = s.ShowBaseStations;
+            _showContacts = s.ShowContacts;
+            _showCenterOfMass = s.ShowCenterOfMass;
+            _showBalance = s.ShowBalance;
+            _showFacing = s.ShowFacing;
+            _showPath = s.ShowMotionPath;
+            _showViewInfo = s.ShowViewInfo;
 
             _session.TakeChanged += OnTakeChanged;
+            host.TakePresenter.ContactsReady += () => _host.Ui.Post(Present);
             _session.ClipChanged += OnClipChanged;
             _session.EditsChanged += OnEditsChanged;
             host.Parts.CurrentChanged += RecomputePartSegments;
@@ -182,6 +199,9 @@ namespace VRMR.App.ViewModels
         public bool GizmoOn => PlacementTool.Active;
         public bool GizmoTurns => PlacementTool.Turn;
 
+        /// <summary>True when any guide is on (the Guides chip shows as on).</summary>
+        public bool AnyGuide => ShowContacts || ShowCenterOfMass || ShowBalance || ShowFacing || ShowPath || ShowViewInfo;
+
         public IDisposable BeginGesture()
         {
             return _session.Gesture();
@@ -203,7 +223,10 @@ namespace VRMR.App.ViewModels
             _view = view;
             ApplyViewOptions();
             view.FrameTick += OnFrameTick;
-            view.ViewChanged += () => ViewIndex = (int)view.View;
+            // Back, Left and Bottom come from the axis gizmo: the view buttons show none of them
+            view.ViewChanged += () => ViewIndex = view.View <= Render.ViewPreset.Top ? (int)view.View : -1;
+            view.FollowChanged += () => Follow = view.Follow;
+            Follow = view.Follow;
             Present();
             UpdateAnimating();
         }
@@ -242,6 +265,12 @@ namespace VRMR.App.ViewModels
             o.Headset = ShowHeadset;
             o.PlayArea = ShowPlayArea;
             o.BaseStations = ShowBaseStations;
+            o.Contacts = ShowContacts;
+            o.CenterOfMass = ShowCenterOfMass;
+            o.Balance = ShowBalance;
+            o.Facing = ShowFacing;
+            o.Path = ShowPath;
+            o.Info = ShowViewInfo;
             o.Recording = _host.Recording.IsRecording;
             _view.SceneChanged();
         }
@@ -278,6 +307,49 @@ namespace VRMR.App.ViewModels
             Present();
         }
 
+        partial void OnShowContactsChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowContacts), s => s.ShowContacts = value);
+        }
+
+        partial void OnShowCenterOfMassChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowCenterOfMass), s => s.ShowCenterOfMass = value);
+        }
+
+        partial void OnShowBalanceChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowBalance), s => s.ShowBalance = value);
+        }
+
+        partial void OnShowFacingChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowFacing), s => s.ShowFacing = value);
+        }
+
+        partial void OnShowPathChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowMotionPath), s => s.ShowMotionPath = value);
+        }
+
+        partial void OnShowViewInfoChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowViewInfo), s => s.ShowViewInfo = value);
+        }
+
+        /// <summary>Saves a guide's toggle and shows the frame again: the presenters work the guides out.</summary>
+        void SaveGuide(string what, Action<Settings> change)
+        {
+            SaveChip(what, change);
+            OnPropertyChanged(nameof(AnyGuide));
+            Present();
+        }
+
+        partial void OnFollowChanged(bool value)
+        {
+            if (_view != null && _view.Follow != value) _view.Follow = value;
+        }
+
         partial void OnMirrorTrackersChanged(bool value)
         {
             CalibrationTool.Mirror = value;
@@ -285,13 +357,14 @@ namespace VRMR.App.ViewModels
 
         partial void OnViewIndexChanged(int value)
         {
-            _view?.SetView((Render.ViewPreset)value);
+            if (value >= 0) _view?.SetView((Render.ViewPreset)value);
         }
 
-        /// <summary>Numpad keys as in 3D tools: 1 front, 3 side, 7 top, 5 perspective.</summary>
+        /// <summary>Numpad keys as in 3D tools: 1 front, 3 side, 7 top, 5 perspective; Back, Left and Bottom with Ctrl.</summary>
         public void SetView(Render.ViewPreset view)
         {
-            ViewIndex = (int)view;
+            if (view <= Render.ViewPreset.Top) ViewIndex = (int)view;
+            else _view?.SetView(view);
         }
 
         partial void OnShowCalibrationPoseChanged(bool value)

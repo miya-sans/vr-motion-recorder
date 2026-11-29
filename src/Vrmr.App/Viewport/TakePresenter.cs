@@ -13,6 +13,8 @@ namespace VRMR.App.Viewport
     {
         readonly PlaybackClock _clock;
         readonly Dictionary<string, float> _face = new();
+        readonly PoseGuides _guides = new();
+        readonly Action _onContactsReady;
         readonly RoomService _rooms;
         readonly TakeSession _session;
         SteamVRRoom _room;
@@ -24,7 +26,11 @@ namespace VRMR.App.Viewport
             _session = session;
             _clock = clock;
             _rooms = rooms;
+            _onContactsReady = () => ContactsReady?.Invoke();
         }
+
+        /// <summary>The solved clip's foot contacts were worked out (raised on a worker thread): show the frame again.</summary>
+        public event Action ContactsReady;
 
         /// <summary>The frame last shown (for the overlay and the transport).</summary>
         public int Frame { get; private set; }
@@ -145,6 +151,7 @@ namespace VRMR.App.Viewport
             if (calPose != null)
             {
                 ShowCalibration(scene, c, calPose);
+                scene.ClearGuides();
                 scene.Overlay = "Calibration pose";
                 scene.OverlayRight = "";
                 view.SceneChanged();
@@ -157,6 +164,14 @@ namespace VRMR.App.Viewport
             scene.OverlayRight = "";
             var d = r.Edits.Placement * c.Placement.Inverse;
             if (!IsIdentity(d)) scene.Transform(d);
+            var o = view.Options;
+            // contacts of the solved clip only: a preview clip is short-lived
+            var track = c == _session.Clip && (o.Contacts || o.Balance || o.Path)
+                ? ContactTrack.For(c, _onContactsReady)
+                : null;
+            _guides.ShowTake(scene, o, c, f, d, track);
+            scene.InfoFrame = Frame;
+            scene.InfoLastFrame = LastFrame;
             if (BenchmarkDevices is { } devices) devices.Fill(scene, Clock.Now);
             view.SceneChanged();
             return true;
