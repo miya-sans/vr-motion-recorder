@@ -41,6 +41,7 @@ namespace VRMR.App.Views
             ("Wheel", "Zoom"),
             ("Double-click", "Fit everything"),
             ("Click a gizmo axis", "View from that side; again for the opposite side"),
+            ("Click the gizmo between axes", "Perspective view"),
             (null, "Window"),
             ("Ctrl+F", "Search the takes"),
             ("Ctrl+O", "Open a take file"),

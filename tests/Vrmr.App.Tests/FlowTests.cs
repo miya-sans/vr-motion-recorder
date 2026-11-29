@@ -383,7 +383,7 @@ namespace VRMR.App.Tests
                 s.Window.MouseDown(mid, MouseButton.Left);
                 s.Window.MouseMove(mid + new Point(40, 0));
                 s.Window.MouseUp(mid + new Point(40, 0), MouseButton.Left);
-                Assert.Equal((int)VRMR.Render.ViewPreset.Perspective, takes.ViewIndex);
+                Assert.Equal(VRMR.Render.ViewPreset.Perspective, view.View);
                 Assert.False(view.Camera.Orthographic);
 
                 takes.UndoCommand.Execute(null);
@@ -492,6 +492,51 @@ namespace VRMR.App.Tests
         }
 
         [Fact]
+        public async Task TheAxisGizmoLooksFromTheClickedSideAndItsBackdropBackInPerspective()
+        {
+            await HeadlessUi.RunAsync(async () =>
+            {
+                using var s = await OpenTake();
+                var view = Assert.IsType<GpuView>(s.Window.Viewport);
+                Assert.True(view.Frame.Actors[0].Guides.Valid);
+                Assert.True(view.ShowContacts);
+                // the Feet lane: the solved clip's contacts arrive from the background
+                Assert.True(await HeadlessUi.WaitForAsync(() => s.Shell.Takes.Timeline.Contacts.Count > 0, 10000),
+                    "no foot contacts on the timeline");
+
+                // where the gizmo draws an axis's end: 40 px backdrop, 14 px from the right edge, axes 0.78 as long
+                Point OnGizmo(Vec3 axis, double dx = 0, double dy = 0)
+                {
+                    var camera = view.Camera;
+                    double cx = view.Bounds.Width - 54, cy = view.AxisGizmoTop + 40;
+                    var p = new Point(cx + Vec3.Dot(axis, camera.Right) * 31.2 + dx,
+                        cy - Vec3.Dot(axis, camera.Up) * 31.2 + dy);
+                    return view.TranslatePoint(p, s.Window).Value;
+                }
+
+                void Click(Point p)
+                {
+                    s.Window.MouseDown(p, MouseButton.Left);
+                    s.Window.MouseUp(p, MouseButton.Left);
+                }
+
+                Click(OnGizmo(Vec3.Forward));
+                Assert.Equal(VRMR.Render.ViewPreset.Front, view.View);
+                Assert.True(view.Camera.Orthographic);
+                // the same axis again: the other side
+                Click(OnGizmo(Vec3.Forward));
+                Assert.Equal(VRMR.Render.ViewPreset.Back, view.View);
+                Click(OnGizmo(Vec3.Up));
+                Assert.Equal(VRMR.Render.ViewPreset.Top, view.View);
+                // the backdrop between the axes: back to the orbit view
+                Click(OnGizmo(Vec3.Zero, 25, 25));
+                Assert.Equal(VRMR.Render.ViewPreset.Perspective, view.View);
+                Assert.False(view.Camera.Orthographic);
+                await HeadlessUi.SettleAsync(20);
+            });
+        }
+
+        [Fact]
         public async Task SpacePlaysAndThePlayheadFollowsTheDisplayFrames()
         {
             await HeadlessUi.RunAsync(async () =>
@@ -512,6 +557,17 @@ namespace VRMR.App.Tests
                 s.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
                 Assert.False(s.Shell.Takes.IsPlaying);
                 Assert.False(s.Window.Viewport.Animating);
+
+                // a focused button does not take Space: it still plays and pauses
+                var chip = VisualExtensions.GetVisualDescendants(s.Window).OfType<ToggleChip>().First(c => c.IsVisible);
+                bool chipWas = chip.IsChecked == true;
+                chip.Focus();
+                s.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                s.Window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                Assert.True(s.Shell.Takes.IsPlaying);
+                Assert.Equal(chipWas, chip.IsChecked == true);
+                s.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                Assert.False(s.Shell.Takes.IsPlaying);
             });
         }
 

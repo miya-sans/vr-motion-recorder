@@ -795,14 +795,6 @@ namespace VRMR.App.Tests
                 remove { }
             }
 
-            public bool Follow { get; set; } = true;
-
-            public event Action FollowChanged
-            {
-                add { }
-                remove { }
-            }
-
             public bool FrameDevices()
             {
                 Framed++;

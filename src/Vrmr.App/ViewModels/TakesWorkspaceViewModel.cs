@@ -30,10 +30,6 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] bool _canUndo;
         [ObservableProperty] string _emptyText = "";
         [ObservableProperty] string _emptyTitle = "";
-
-        /// <summary>The camera follows the avatar. Panning switches it off; Frame switches it on again.</summary>
-        [ObservableProperty] bool _follow = true;
-
         bool _framed, _active = true;
         [ObservableProperty] bool _hasBaseStations;
         [ObservableProperty] string _frameText = "";
@@ -63,18 +59,15 @@ namespace VRMR.App.ViewModels
         /// <summary>Moving a left or right tracker in the calibration view mirrors it onto its partner.</summary>
         [ObservableProperty] bool _mirrorTrackers = true;
 
-        /// <summary>How the 3D view looks: perspective, front, side or top (<see cref="Render.ViewPreset" />).</summary>
-        [ObservableProperty] int _viewIndex;
-
         /// <summary>The view shows the calibration pose of the segment at the playhead instead of the solved pose.</summary>
         [ObservableProperty] bool _showCalibrationPose;
 
         [ObservableProperty] bool _showBalance;
-        [ObservableProperty] bool _showCenterOfMass;
         [ObservableProperty] bool _showContacts;
         [ObservableProperty] bool _showDevices;
         [ObservableProperty] bool _showEmpty;
         [ObservableProperty] bool _showFacing;
+        [ObservableProperty] bool _showGhosts;
         [ObservableProperty] bool _showHeadset;
         [ObservableProperty] bool _showMesh;
         [ObservableProperty] bool _showPath;
@@ -112,9 +105,9 @@ namespace VRMR.App.ViewModels
             _showPlayArea = s.ShowPlayArea;
             _showBaseStations = s.ShowBaseStations;
             _showContacts = s.ShowContacts;
-            _showCenterOfMass = s.ShowCenterOfMass;
             _showBalance = s.ShowBalance;
             _showFacing = s.ShowFacing;
+            _showGhosts = s.ShowGhosts;
             _showPath = s.ShowMotionPath;
             _showViewInfo = s.ShowViewInfo;
 
@@ -200,7 +193,7 @@ namespace VRMR.App.ViewModels
         public bool GizmoTurns => PlacementTool.Turn;
 
         /// <summary>True when any guide is on (the Guides chip shows as on).</summary>
-        public bool AnyGuide => ShowContacts || ShowCenterOfMass || ShowBalance || ShowFacing || ShowPath || ShowViewInfo;
+        public bool AnyGuide => ShowContacts || ShowBalance || ShowFacing || ShowGhosts || ShowPath || ShowViewInfo;
 
         public IDisposable BeginGesture()
         {
@@ -223,10 +216,6 @@ namespace VRMR.App.ViewModels
             _view = view;
             ApplyViewOptions();
             view.FrameTick += OnFrameTick;
-            // Back, Left and Bottom come from the axis gizmo: the view buttons show none of them
-            view.ViewChanged += () => ViewIndex = view.View <= Render.ViewPreset.Top ? (int)view.View : -1;
-            view.FollowChanged += () => Follow = view.Follow;
-            Follow = view.Follow;
             Present();
             UpdateAnimating();
         }
@@ -266,9 +255,9 @@ namespace VRMR.App.ViewModels
             o.PlayArea = ShowPlayArea;
             o.BaseStations = ShowBaseStations;
             o.Contacts = ShowContacts;
-            o.CenterOfMass = ShowCenterOfMass;
             o.Balance = ShowBalance;
             o.Facing = ShowFacing;
+            o.Ghosts = ShowGhosts;
             o.Path = ShowPath;
             o.Info = ShowViewInfo;
             o.Recording = _host.Recording.IsRecording;
@@ -312,9 +301,9 @@ namespace VRMR.App.ViewModels
             SaveGuide(nameof(Settings.ShowContacts), s => s.ShowContacts = value);
         }
 
-        partial void OnShowCenterOfMassChanged(bool value)
+        partial void OnShowGhostsChanged(bool value)
         {
-            SaveGuide(nameof(Settings.ShowCenterOfMass), s => s.ShowCenterOfMass = value);
+            SaveGuide(nameof(Settings.ShowGhosts), s => s.ShowGhosts = value);
         }
 
         partial void OnShowBalanceChanged(bool value)
@@ -345,26 +334,15 @@ namespace VRMR.App.ViewModels
             Present();
         }
 
-        partial void OnFollowChanged(bool value)
-        {
-            if (_view != null && _view.Follow != value) _view.Follow = value;
-        }
-
         partial void OnMirrorTrackersChanged(bool value)
         {
             CalibrationTool.Mirror = value;
         }
 
-        partial void OnViewIndexChanged(int value)
-        {
-            if (value >= 0) _view?.SetView((Render.ViewPreset)value);
-        }
-
         /// <summary>Numpad keys as in 3D tools: 1 front, 3 side, 7 top, 5 perspective; Back, Left and Bottom with Ctrl.</summary>
         public void SetView(Render.ViewPreset view)
         {
-            if (view <= Render.ViewPreset.Top) ViewIndex = (int)view;
-            else _view?.SetView(view);
+            _view?.SetView(view);
         }
 
         partial void OnShowCalibrationPoseChanged(bool value)

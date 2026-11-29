@@ -306,6 +306,14 @@ namespace VRMR.App.Views
                 }
             }
 
+            // Space plays or pauses anywhere in the window, also over a focused button or list; a text box keeps it
+            if (e.Key == Key.Space && !ctrl && !shift && !Typing && _shell.IsTakes && !_shell.FirstRun.IsOpen)
+            {
+                _shell.Takes.TogglePlayCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
             if (Typing || _shell.SettingsOpen || _shell.HelpOpen || _shell.FirstRun.IsOpen || !_shell.IsTakes) return;
 
             var takes = _shell.Takes;
@@ -361,15 +369,11 @@ namespace VRMR.App.Views
             }
 
             if (shift) return;
-            // Space and the arrows belong to a focused list, combo box or button; elsewhere they drive the transport
+            // the arrows belong to a focused list or combo box; elsewhere they drive the transport
             var focus = FocusManager?.GetFocusedElement();
             bool inList = focus is ListBoxItem || focus is ComboBox || focus is ComboBoxItem || focus is MenuItem;
             switch (e.Key)
             {
-                case Key.Space:
-                    if (focus is Button || focus is CheckBox || inList) return;
-                    takes.TogglePlayCommand.Execute(null);
-                    break;
                 case Key.Left:
                     if (inList) return;
                     takes.StepBackCommand.Execute(null);

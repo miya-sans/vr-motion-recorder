@@ -91,7 +91,10 @@ namespace VRMR.Render
         Full,
 
         /// <summary>A plain skeleton in one colour (the other actors of a scene); the toggles do not affect it.</summary>
-        Figure
+        Figure,
+
+        /// <summary>A faint skeleton in one colour under the meshes (the main actor a moment before or after).</summary>
+        Ghost
     }
 
     /// <summary>

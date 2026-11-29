@@ -106,14 +106,17 @@ namespace VRMR
         /// <summary>3D view guides: the outline of the planted feet, tinted by whether the centre of mass is over it.</summary>
         public bool ShowBalance;
 
-        /// <summary>3D view guides: the centre of mass, and a ring under each foot that fills while it is planted.</summary>
-        public bool ShowCenterOfMass = true, ShowContacts = true;
+        /// <summary>3D view guides: a ring under each foot that fills while it is planted.</summary>
+        public bool ShowContacts = true;
 
         /// <summary>3D view: draw the headset, controllers and trackers.</summary>
         public bool ShowDevices = true;
 
         /// <summary>3D view guides: an arrow on the floor in the direction the avatar faces.</summary>
         public bool ShowFacing = true;
+
+        /// <summary>3D view guides: faint figures of the avatar a moment before and after the playhead.</summary>
+        public bool ShowGhosts;
 
         /// <summary>The headset's model in the 3D view's devices (off: it covers the avatar's face).</summary>
         public bool ShowHmdModel;
@@ -291,7 +294,7 @@ namespace VRMR
             ShowPlayArea = d.GetBool("showPlayArea", ShowPlayArea);
             ShowBaseStations = d.GetBool("showBaseStations", ShowBaseStations);
             ShowContacts = d.GetBool("showContacts", ShowContacts);
-            ShowCenterOfMass = d.GetBool("showCenterOfMass", ShowCenterOfMass);
+            ShowGhosts = d.GetBool("showGhosts", ShowGhosts);
             ShowBalance = d.GetBool("showBalance", ShowBalance);
             ShowFacing = d.GetBool("showFacing", ShowFacing);
             ShowMotionPath = d.GetBool("showMotionPath", ShowMotionPath);
@@ -388,7 +391,7 @@ namespace VRMR
             d["showPlayArea"] = ShowPlayArea;
             d["showBaseStations"] = ShowBaseStations;
             d["showContacts"] = ShowContacts;
-            d["showCenterOfMass"] = ShowCenterOfMass;
+            d["showGhosts"] = ShowGhosts;
             d["showBalance"] = ShowBalance;
             d["showFacing"] = ShowFacing;
             d["showMotionPath"] = ShowMotionPath;

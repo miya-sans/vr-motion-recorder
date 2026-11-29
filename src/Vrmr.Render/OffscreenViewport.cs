@@ -56,7 +56,6 @@ namespace VRMR.Render
 
         /// <summary>The guides of the main actor (drawn when the frame gives them), the view info and the axis gizmo.</summary>
         public bool ShowContacts = true,
-            ShowCenterOfMass = true,
             ShowBalance,
             ShowFacing = true,
             ShowPath = true,
@@ -199,7 +198,6 @@ namespace VRMR.Render
                 PlayArea = ShowPlayArea,
                 BaseStations = ShowBaseStations,
                 Contacts = ShowContacts,
-                CenterOfMass = ShowCenterOfMass,
                 Balance = ShowBalance,
                 Facing = ShowFacing,
                 Path = ShowPath,

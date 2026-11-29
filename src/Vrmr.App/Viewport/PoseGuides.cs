@@ -24,9 +24,13 @@ namespace VRMR.App.Viewport
 
         const int TrailCapacity = 128;
 
+        /// <summary>How far before and after the playhead the ghosts stand (s).</summary>
+        public const double GhostSeconds = 0.3;
+
         readonly Vec3[] _bones = new Vec3[HumanBones.Count];
         readonly LiveFoot[] _feet = new LiveFoot[2];
         readonly Vec3[] _trail = new Vec3[TrailCapacity];
+        Quat[] _ghostRot = Array.Empty<Quat>();
         readonly double[] _trailTime = new double[TrailCapacity];
         Vec3 _lastHips;
         double _lastTime = double.NaN;
@@ -100,6 +104,22 @@ namespace VRMR.App.Viewport
 
             scene.Guides = g;
             if (options.Path) TakePath(scene, clip, f, toView, track);
+            if (options.Ghosts) Ghosts(scene, clip, f, toView);
+        }
+
+        /// <summary>The avatar GhostSeconds before and after frame f, where the clip reaches.</summary>
+        void Ghosts(ViewScene scene, BakedClip clip, int f, Pose toView)
+        {
+            int n = scene.NodePos.Length, away = Math.Max(1, (int)Math.Round(GhostSeconds * clip.Fps));
+            if (_ghostRot.Length != n) _ghostRot = new Quat[n];
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int k = f + side * away;
+                if (k < 0 || k >= clip.Frames || scene.GhostCount >= scene.GhostPos.Length) continue;
+                var pos = scene.GhostPos[scene.GhostCount++];
+                clip.EvaluateNodes(k, pos, _ghostRot);
+                for (int i = 0; i < n; i++) pos[i] = toView.TransformPoint(pos[i]);
+            }
         }
 
         /// <summary>The hips' path from PathSeconds before frame f to PathSeconds after it, sampled at about 30 Hz.</summary>

@@ -266,6 +266,14 @@ namespace VRMR.Render.Tests
 
             Assert.Equal(ViewPreset.Front, NavGizmo.Preset(4));
             Assert.Equal(ViewPreset.Perspective, NavGizmo.Opposite(ViewPreset.Perspective));
+
+            // what a click would pick, which the gizmo names under itself
+            Assert.Equal(ViewPreset.Front, NavGizmo.Target(4, true, ViewPreset.Perspective));
+            Assert.Equal(ViewPreset.Back, NavGizmo.Target(4, true, ViewPreset.Front));
+            Assert.Equal(ViewPreset.Perspective, NavGizmo.Target(-1, true, ViewPreset.Top));
+            Assert.Null(NavGizmo.Target(-1, true, ViewPreset.Perspective));
+            Assert.Null(NavGizmo.Target(-1, false, ViewPreset.Top));
+            Assert.Equal("Right", NavGizmo.ViewName(ViewPreset.Side));
         }
 
         [Fact]
@@ -317,6 +325,10 @@ namespace VRMR.Render.Tests
             frame.Footprints.Add(new Footprint { Pos = ankleL, Yaw = 10, Alpha = 0.5f });
             frame.InfoFrame = 12;
             frame.InfoLastFrame = 300;
+            var ghost = frame.AddActor(profile, null);
+            Array.Copy(actor.NodePos, ghost.NodePos, actor.NodePos.Length);
+            ghost.Style = ActorStyle.Ghost;
+            ghost.FigureColor = new Rgba(150, 150, 160, 110);
             var camera = new ViewCamera { Target = new Vec3(0, 0.9f, 0), Distance = 3 };
             camera.SetViewport(800, 600);
             var toggles = new ViewToggles
@@ -324,7 +336,6 @@ namespace VRMR.Render.Tests
                 Mesh = true,
                 Skeleton = true,
                 Contacts = true,
-                CenterOfMass = true,
                 Balance = true,
                 Facing = true,
                 Path = true,
@@ -333,7 +344,8 @@ namespace VRMR.Render.Tests
                 InfoTop = 36,
                 NavTop = 70,
                 NavHot = 4,
-                NavOver = true
+                NavOver = true,
+                Fps = 59.6f
             };
             var builder = new SceneBuilder();
             var draw = new SceneDraw();
@@ -356,7 +368,9 @@ namespace VRMR.Render.Tests
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
             // the floor guides are drawn under the mesh
-            toggles.Contacts = toggles.Balance = toggles.Facing = toggles.Path = toggles.CenterOfMass = false;
+            toggles.Contacts = toggles.Balance = toggles.Facing = toggles.Path = false;
+            frame.Clear();
+            frame.AddActor(profile, null);
             Assert.True(floor > Build() + 100);
             draw.Atlas.Dispose();
         }

@@ -92,7 +92,6 @@ namespace VRMR.App.Viewport
             ShowBaseStations = o.BaseStations;
             // while recording the view stays light: no guides
             ShowContacts = o.Contacts && !o.Recording;
-            ShowCenterOfMass = o.CenterOfMass && !o.Recording;
             ShowBalance = o.Balance && !o.Recording;
             ShowFacing = o.Facing && !o.Recording;
             ShowPath = o.Path && !o.Recording;
@@ -118,6 +117,14 @@ namespace VRMR.App.Viewport
                         foreach (var kv in s.FaceWeights)
                             a.Face.Set(kv.Key, kv.Value);
                     a.HiddenParts = HiddenParts(model, p);
+                }
+
+                for (int i = 0; o.Ghosts && !o.Recording && i < s.GhostCount; i++)
+                {
+                    var ghost = f.AddActor(p, null);
+                    Array.Copy(s.GhostPos[i], ghost.NodePos, ghost.NodePos.Length);
+                    ghost.Style = ActorStyle.Ghost;
+                    ghost.FigureColor = (ViewTheme?.TextDim ?? new Rgba(148, 152, 166)).WithAlpha(110);
                 }
             }
 

@@ -86,8 +86,8 @@
       <Grid Grid.Column="2" x:Name="CentreGrid" RowDefinitions="*,Auto,168">
         <Grid RowDefinitions="*,Auto">
           <Panel Grid.Row="0" x:Name="ViewHost" ClipToBounds="True">
-            <!-- the axis gizmo sits under the view buttons of the Takes overlay -->
-            <vp:GpuView x:Name="View" AxisGizmoTop="70" InfoTop="36" />
+            <!-- the axis gizmo sits under the corner's row (inspector button, avatar name) -->
+            <vp:GpuView x:Name="View" AxisGizmoTop="40" InfoTop="36" />
             <!-- Takes: overlay controls of the 3D view -->
             <Panel IsVisible="{Binding IsTakes}">
               <takes:ViewOverlay DataContext="{Binding Takes}" />

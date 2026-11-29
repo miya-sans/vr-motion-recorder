@@ -12,10 +12,13 @@ namespace VRMR.Render
         public bool Mesh, Skeleton, Devices, Headset, PlayArea, BaseStations, Hint;
 
         /// <summary>The guides over the main actor, the view info and the axis gizmo.</summary>
-        public bool Contacts, CenterOfMass, Balance, Facing, Path, Info, AxisGizmo;
+        public bool Contacts, Balance, Facing, Path, Info, AxisGizmo;
 
         /// <summary>The view preset the info names.</summary>
         public ViewPreset View;
+
+        /// <summary>Frames per second while playing, for the view info; 0 while paused.</summary>
+        public float Fps;
 
         /// <summary>Top edges of the view info and of the axis gizmo, in device-independent pixels.</summary>
         public float InfoTop, NavTop;
@@ -50,8 +53,8 @@ namespace VRMR.Render
 
         const byte Line = 0, Circle = 1, Dot = 2, Quad = 3;
 
-        /// <summary>Floor grid: line spacing and major-line spacing in metres, and how far it reaches from the target.</summary>
-        const float GridStep = 0.5f, GridMajorStep = 2f, GridExtent = 6f;
+        /// <summary>Grid lines on each side of the camera's target.</summary>
+        const int GridLines = 12;
 
         /// <summary>A planted foot's slide is shown from 1 cm and warns from 2 cm; a foot is under the floor from 1 cm.</summary>
         const float SlideShown = 0.01f, SlideWarn = 0.02f, UnderFloor = 0.01f;
@@ -59,14 +62,19 @@ namespace VRMR.Render
         const int RingPoints = 33;
 
         static readonly Vec3 BoxLight = new Vec3(0.3f, 0.9f, 0.35f).Normalized;
-        static readonly string[] ViewNames = { "Perspective", "Front", "Right", "Top", "Back", "Left", "Bottom" };
+
+        /// <summary>Grid spacings in metres and how many lines make a major one; the zoom picks one.</summary>
+        static readonly (float Step, int Major)[] GridSteps =
+            { (0.1f, 5), (0.25f, 4), (0.5f, 4), (1f, 5), (2.5f, 4), (5f, 4), (10f, 5) };
+
         readonly StringBuilder _info = new();
         readonly Vector2[] _poly = new Vector2[16];
         readonly Vector2[] _ring = new Vector2[RingPoints];
         readonly char[] _text = new char[32];
         ViewCamera _cam;
         char[] _chars = new char[256];
-        int _count;
+        int _count, _gridMajor = 4;
+        float _gridStep = 0.5f;
 
         Item[] _items = new Item[1024];
         double[] _keys = new double[1024];
@@ -93,12 +101,16 @@ namespace VRMR.Render
             var main = frame.Main;
             bool guides = main != null && main.Guides.Valid;
             if (guides) FloorGuides(batch, main, toggles);
+            for (int i = 0; i < frame.Actors.Count; i++)
+                if (frame.Actors[i].Style == ActorStyle.Ghost)
+                    Ghost(batch, frame.Actors[i]);
             draw.UnderMeshVertices = batch.Count;
 
             _count = 0;
             for (int i = 0; i < frame.Actors.Count; i++)
             {
                 var a = frame.Actors[i];
+                if (a.Style == ActorStyle.Ghost) continue;
                 if (a.Style == ActorStyle.Figure)
                 {
                     Figure(a);
@@ -147,7 +159,7 @@ namespace VRMR.Render
                     TextAlign.Right, true);
             if (toggles.Info) Info(draw, frame, toggles);
             if (toggles.AxisGizmo)
-                NavGizmo.Draw(batch, atlas, cam, theme, toggles.NavTop, toggles.NavHot, toggles.NavOver);
+                NavGizmo.Draw(batch, atlas, cam, theme, toggles.NavTop, toggles.View, toggles.NavHot, toggles.NavOver);
             if (frame.Recording)
                 batch.RoundRect(new Vector2(2, 2), new Vector2(w - 2, h - 2), 0, Rgba.Transparent,
                     theme.Record.WithAlpha(160), 2f);
@@ -169,18 +181,30 @@ namespace VRMR.Render
 
         // ---------------------------------------------------------------- floor
 
+        /// <summary>The floor grid around the camera's target, its spacing following the zoom (0.5 m at a body's length).</summary>
         void Grid(VectorBatch batch)
         {
-            const float ext = GridExtent, step = GridStep;
+            var spacing = GridSteps[^1];
+            foreach (var s in GridSteps)
+                if (s.Step >= _cam.Distance / 9)
+                {
+                    spacing = s;
+                    break;
+                }
+
+            _gridStep = spacing.Step;
+            _gridMajor = spacing.Major;
+            float step = _gridStep, ext = GridLines * step;
             var target = _cam.Target;
-            float cx = MathF.Round(target.x / step) * step, cz = MathF.Round(target.z / step) * step;
-            for (float k = -ext; k <= ext + 1e-3f; k += step)
+            int ix = (int)MathF.Round(target.x / step), iz = (int)MathF.Round(target.z / step);
+            float cx = ix * step, cz = iz * step;
+            for (int k = -GridLines; k <= GridLines; k++)
             {
-                bool major = MathF.Abs(MathF.IEEERemainder(cx + k, GridMajorStep)) < 1e-3f;
-                FloorLine(batch, new Vec3(cx + k, 0, cz - ext), new Vec3(cx + k, 0, cz + ext),
+                bool major = (ix + k) % _gridMajor == 0;
+                FloorLine(batch, new Vec3(cx + k * step, 0, cz - ext), new Vec3(cx + k * step, 0, cz + ext),
                     major ? _theme.GridMajor : _theme.GridMinor, Px);
-                major = MathF.Abs(MathF.IEEERemainder(cz + k, GridMajorStep)) < 1e-3f;
-                FloorLine(batch, new Vec3(cx - ext, 0, cz + k), new Vec3(cx + ext, 0, cz + k),
+                major = (iz + k) % _gridMajor == 0;
+                FloorLine(batch, new Vec3(cx - ext, 0, cz + k * step), new Vec3(cx + ext, 0, cz + k * step),
                     major ? _theme.GridMajor : _theme.GridMinor, Px);
             }
 
@@ -252,7 +276,7 @@ namespace VRMR.Render
             for (int i = 1; i < RingPoints; i += dashed ? 2 : 1) batch.Line(_ring[i - 1], _ring[i], color, width);
         }
 
-        /// <summary>Contact rings, balance area, facing arrow and the centre of mass's floor mark: the mesh covers them.</summary>
+        /// <summary>Contact rings, balance area and facing arrow: the mesh covers them.</summary>
         void FloorGuides(VectorBatch batch, ActorView a, in ViewToggles t)
         {
             var g = a.Guides;
@@ -266,14 +290,6 @@ namespace VRMR.Render
 
             int hips = SkeletonLayout.For(a.Profile).Hips;
             if (t.Facing && hips >= 0) FacingArrow(batch, a.NodePos[hips], g.Facing, size);
-            if (t.CenterOfMass)
-            {
-                var c = OnFloor(g.CenterOfMass);
-                float arm = 0.06f * size;
-                if (FloorCircle(c, 0.04f * size)) RingOutline(batch, _theme.GuideAccent, 1.3f, false);
-                FloorLine(batch, c - Vec3.Right * arm, c + Vec3.Right * arm, _theme.GuideAccent, 1.3f);
-                FloorLine(batch, c - Vec3.Forward * arm, c + Vec3.Forward * arm, _theme.GuideAccent, 1.3f);
-            }
         }
 
         /// <summary>A ring under the foot: filled while planted, dashed while lifted, red below the floor, with its slide.</summary>
@@ -445,40 +461,14 @@ namespace VRMR.Render
             }
         }
 
-        /// <summary>What shows through the mesh: the centre of mass with its plumb line, and the feet's slide and depth.</summary>
+        /// <summary>What shows through the mesh: the feet's slide and depth.</summary>
         void GuidesOverMesh(SceneDraw draw, ActorView a, in ViewToggles t)
         {
             var g = a.Guides;
-            if (t.CenterOfMass) CenterOfMassMark(draw.Batch, g.CenterOfMass);
             if (!t.Contacts) return;
             float size = BodySize(a);
             FootLabel(draw, g.Left, g.Right, size);
             FootLabel(draw, g.Right, g.Left, size);
-        }
-
-        /// <summary>The usual centre-of-mass symbol (a circle with two filled quarters) and a dashed line to the floor.</summary>
-        void CenterOfMassMark(VectorBatch batch, Vec3 com)
-        {
-            if (!_cam.Project(com, out var s)) return;
-            var accent = _theme.GuideAccent;
-            if (_cam.Segment(com, OnFloor(com), out var pa, out var pb, out _))
-                batch.Line(pa, pb, accent.WithAlpha(200), 1.2f, LineDash.Dash);
-            const float r = 6.5f;
-            batch.Disc(s, r + 1, _theme.Background);
-            Span<Vector2> pie = stackalloc Vector2[8];
-            for (int quarter = 0; quarter < 4; quarter += 2)
-            {
-                pie[0] = s;
-                for (int k = 0; k < 7; k++)
-                {
-                    float angle = (quarter * 90 + k * 15) * MathX.Deg2Rad;
-                    pie[k + 1] = s + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * r;
-                }
-
-                batch.Polygon(pie, accent);
-            }
-
-            batch.Ring(s, r, accent, 1.5f);
         }
 
         /// <summary>
@@ -519,15 +509,15 @@ namespace VRMR.Render
         }
 
         /// <summary>
-        ///     The view info under the corner status: the view's name, the frame, where the main actor is and how it moves,
-        ///     and the grid spacing.
+        ///     The view info under the corner status: the view's name, the frame and the playback rate, where the main actor
+        ///     is, its facing and speed, and the grid spacing.
         /// </summary>
         void Info(SceneDraw draw, ViewFrame frame, in ViewToggles t)
         {
             var batch = draw.Batch;
             var atlas = draw.Atlas;
             var at = new Vector2(10, t.InfoTop);
-            string name = ViewNames[MathX.Clamp((int)t.View, 0, ViewNames.Length - 1)];
+            string name = NavGizmo.ViewName(t.View);
             atlas.Draw(batch, name, at, _theme.OverlaySize, _theme.Text);
             at.Y += atlas.Measure(name, _theme.OverlaySize, batch.Scale).Y;
 
@@ -536,7 +526,9 @@ namespace VRMR.Render
             var b = _info;
             b.Clear();
             if (frame.InfoFrame >= 0)
-                b.Append("Frame ").Append(frame.InfoFrame).Append(" / ").Append(frame.InfoLastFrame).Append('\n');
+                b.Append("Frame ").Append(frame.InfoFrame).Append(" / ").Append(frame.InfoLastFrame)
+                    .Append(t.Fps > 0 ? "   " : "\n");
+            if (t.Fps > 0) Number(b, t.Fps, "0").Append(" fps\n");
             var a = frame.Main;
             if (a != null && a.Guides.Valid)
             {
@@ -550,12 +542,11 @@ namespace VRMR.Render
                 }
 
                 Number(b.Append("Facing "), g.Facing, "0;−0;0").Append("°\n");
-                if (!float.IsNaN(g.Speed)) Number(b, g.Speed, "0.00").Append(" m/s   ");
-                Number(b.Append("CoM "), g.CenterOfMass.y, "0.00").Append(" m\n");
+                if (!float.IsNaN(g.Speed)) Number(b, g.Speed, "0.00").Append(" m/s\n");
             }
 
-            Number(b.Append("Grid "), GridStep, "0.##");
-            Number(b.Append(" / "), GridMajorStep, "0.##").Append(" m");
+            Number(b.Append("Grid "), _gridStep, "0.##");
+            Number(b.Append(" / "), _gridStep * _gridMajor, "0.##").Append(" m");
             atlas.Draw(batch, Chars(b), at, _theme.OverlaySize, _theme.TextDim, TextAlign.Left, true);
         }
 
@@ -675,6 +666,18 @@ namespace VRMR.Render
                     ref var it = ref Add(Circle, c.z, _theme.BoneCenter, layout.HeadRadius * _cam.Scale(c.z));
                     it.A = _cam.FromCamera(c);
                 }
+            }
+        }
+
+        /// <summary>A faint skeleton drawn straight into the floor pass, so the meshes cover it.</summary>
+        void Ghost(VectorBatch batch, ActorView a)
+        {
+            var layout = SkeletonLayout.For(a.Profile);
+            var pos = a.NodePos;
+            foreach (var s in layout.Human)
+            {
+                if (s.Finger || !_cam.Segment(pos[s.From], pos[s.To], out var pa, out var pb, out float d)) continue;
+                batch.Line(pa, pb, a.FigureColor, MathX.Clamp(0.02f * _cam.Scale(Math.Max(0.1f, d)), Px, 6f * Px));
             }
         }
 

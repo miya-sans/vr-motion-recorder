@@ -35,6 +35,9 @@ namespace VRMR.Render
 
         const double ZoomStep = 0.88;
 
+        /// <summary>How long a change of view eases, in seconds (the app's MotionFast).</summary>
+        const double ViewEase = 0.12;
+
         public static readonly StyledProperty<bool> ShowMeshProperty =
             AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowMesh), true);
 
@@ -61,9 +64,6 @@ namespace VRMR.Render
 
         public static readonly StyledProperty<bool> ShowContactsProperty =
             AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowContacts));
-
-        public static readonly StyledProperty<bool> ShowCenterOfMassProperty =
-            AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowCenterOfMass));
 
         public static readonly StyledProperty<bool> ShowBalanceProperty =
             AvaloniaProperty.Register<ViewportControl, bool>(nameof(ShowBalance));
@@ -109,10 +109,18 @@ namespace VRMR.Render
         readonly Stack<ViewFrame> _pool = new();
         Action<ViewportImage> _capture;
         Drag _drag;
+        Ease _ease;
         Vector2 _last, _pressedAt;
+
+        /// <summary>Frames drawn per second while animating, smoothed; 0 while paused.</summary>
+        double _fps;
+
         double _lastDrawTime = double.NaN;
 
-        /// <summary>The axis gizmo's axis under the pointer, and the one pressed (a click on it picks a view); -1 for none.</summary>
+        /// <summary>
+        ///     The axis gizmo's axis under the pointer, and the axis or backdrop pressed (a click picks a view); -1 for
+        ///     none.
+        /// </summary>
         int _navHot = -1, _navPressed = -1;
 
         bool _navOver, _pointerOver, _displayFrameQueued, _settling, _tickFailed;
@@ -172,14 +180,7 @@ namespace VRMR.Render
             set => SetValue(ShowContactsProperty, value);
         }
 
-        /// <summary>The main actor's centre of mass, with a line down to the floor.</summary>
-        public bool ShowCenterOfMass
-        {
-            get => GetValue(ShowCenterOfMassProperty);
-            set => SetValue(ShowCenterOfMassProperty, value);
-        }
-
-        /// <summary>The outline of the planted feet, tinted by whether the centre of mass is over it.</summary>
+        /// <summary>The outline of the planted feet, tinted by whether the main actor's centre of mass is over it.</summary>
         public bool ShowBalance
         {
             get => GetValue(ShowBalanceProperty);
@@ -278,9 +279,6 @@ namespace VRMR.Render
         /// <summary>Raised after the user or <see cref="FrameAll" /> moved the camera.</summary>
         public event Action CameraChanged;
 
-        /// <summary>Raised when <see cref="Follow" /> changed (panning switches it off, framing the actor on).</summary>
-        public event Action FollowChanged;
-
         /// <summary>Draws over the scene for every frame, without taking input.</summary>
         public event Action<ViewportControl, OverlayList> DrawOverlay;
 
@@ -332,16 +330,11 @@ namespace VRMR.Render
                     QueueDisplayFrame();
                 }
             }
-            else if (p == FollowProperty)
-            {
-                RequestFrame();
-                FollowChanged?.Invoke();
-            }
             else if (p == ShowMeshProperty || p == ShowSkeletonProperty || p == ShowDevicesProperty ||
                      p == ShowHeadsetProperty || p == ShowPlayAreaProperty
-                     || p == ShowBaseStationsProperty || p == ShowHintProperty ||
+                     || p == ShowBaseStationsProperty || p == ShowHintProperty || p == FollowProperty ||
                      p == MsaaProperty || p == ViewThemeProperty || p == ShowContactsProperty ||
-                     p == ShowCenterOfMassProperty || p == ShowBalanceProperty || p == ShowFacingProperty ||
+                     p == ShowBalanceProperty || p == ShowFacingProperty ||
                      p == ShowPathProperty || p == ShowInfoProperty || p == ShowAxisGizmoProperty ||
                      p == InfoTopProperty || p == AxisGizmoTopProperty)
                 RequestFrame();
@@ -436,9 +429,11 @@ namespace VRMR.Render
             int width = Math.Max(1, (int)(Bounds.Width * scaling)),
                 height = Math.Max(1, (int)(Bounds.Height * scaling));
             double now = _clock.Elapsed.TotalSeconds;
+            MeasureFps(now);
             var theme = ThemeNow;
             var toggles = new ViewToggles
             {
+                Fps = (float)_fps,
                 Mesh = ShowMesh,
                 Skeleton = ShowSkeleton,
                 Devices = ShowDevices,
@@ -447,7 +442,6 @@ namespace VRMR.Render
                 BaseStations = ShowBaseStations,
                 Hint = ShowHint,
                 Contacts = ShowContacts,
-                CenterOfMass = ShowCenterOfMass,
                 Balance = ShowBalance,
                 Facing = ShowFacing,
                 Path = ShowPath,
@@ -462,6 +456,8 @@ namespace VRMR.Render
 
             Camera.SetViewport((float)Bounds.Width, (float)Bounds.Height);
             bool more = FollowMainActor(now);
+            bool easing = BeginEase(now);
+            more |= easing;
             _draw.Atlas.SetFamily(theme.FontFamily);
             more |= _draw.Atlas.BeginFrame();
             _draw.Batch.Clear();
@@ -478,6 +474,7 @@ namespace VRMR.Render
 
             _builder.BuildChrome(_draw, Frame, Camera, theme, toggles, _pointerOver);
             _renderer.Render(_draw, width, height, (uint)fb, false);
+            if (easing) EndEase();
 
             if (_capture != null)
             {
@@ -498,6 +495,15 @@ namespace VRMR.Render
 
             _settling = more;
             if (more) QueueDisplayFrame();
+        }
+
+        /// <summary>The playback rate for the view info: frames per second while animating, over about half a second.</summary>
+        void MeasureFps(double now)
+        {
+            double gap = now - _lastDrawTime;
+            if (!Animating) _fps = 0;
+            else if (gap > 0 && gap < 0.5)
+                _fps = _fps <= 0 ? 1 / gap : _fps + (1 / gap - _fps) * (1 - Math.Exp(-gap / 0.5));
         }
 
         /// <summary>
@@ -547,6 +553,8 @@ namespace VRMR.Render
         public void SetView(ViewPreset view)
         {
             if (view == View) return;
+            // the change eases from where the camera looks on screen now, also in the middle of another one
+            ShownAngles(_clock.Elapsed.TotalSeconds, out float fromYaw, out float fromPitch, out bool fromOrtho);
             if (View == ViewPreset.Perspective)
             {
                 _perspYaw = Camera.Yaw;
@@ -562,8 +570,73 @@ namespace VRMR.Render
                 Camera.LookFrom(yaw, pitch);
             }
 
+            float turn = ((Camera.Yaw - fromYaw) % 360 + 540) % 360 - 180;
+            _ease = new Ease
+            {
+                Active = _top != null,
+                Start = _clock.Elapsed.TotalSeconds,
+                FromYaw = fromYaw,
+                FromPitch = fromPitch,
+                ToYaw = fromYaw + turn,
+                ToPitch = Camera.Pitch,
+                FromOrtho = fromOrtho
+            };
             ViewChanged?.Invoke();
             OnCameraChanged();
+        }
+
+        /// <summary>How far an ease has come at a time: 0 to 1 eased in and out, or -1 when none is running.</summary>
+        float EaseAt(double now)
+        {
+            if (!_ease.Active) return -1;
+            double k = (now - _ease.Start) / ViewEase;
+            if (k < 0 || k >= 1) return -1;
+            return (float)(k * k * (3 - 2 * k));
+        }
+
+        /// <summary>Where the camera looks on screen at a time: on the way of a running ease, else its own angles.</summary>
+        void ShownAngles(double now, out float yaw, out float pitch, out bool orthographic)
+        {
+            float t = EaseAt(now);
+            if (t < 0)
+            {
+                yaw = Camera.Yaw;
+                pitch = Camera.Pitch;
+                orthographic = Camera.Orthographic;
+                return;
+            }
+
+            yaw = _ease.FromYaw + (_ease.ToYaw - _ease.FromYaw) * t;
+            pitch = _ease.FromPitch + (_ease.ToPitch - _ease.FromPitch) * t;
+            orthographic = _ease.FromOrtho && Camera.Orthographic;
+        }
+
+        /// <summary>
+        ///     While a change of view eases, turns the camera to where it is on the way for this draw (perspective unless
+        ///     both ends are parallel). The camera keeps its real angles between draws: <see cref="EndEase" /> puts them back.
+        ///     False when nothing eases.
+        /// </summary>
+        bool BeginEase(double now)
+        {
+            if (EaseAt(now) < 0)
+            {
+                _ease.Active = false;
+                return false;
+            }
+
+            _ease.SavedYaw = Camera.Yaw;
+            _ease.SavedPitch = Camera.Pitch;
+            _ease.SavedOrtho = Camera.Orthographic;
+            ShownAngles(now, out float yaw, out float pitch, out bool orthographic);
+            Camera.LookFrom(yaw, pitch);
+            Camera.Orthographic = orthographic;
+            return true;
+        }
+
+        void EndEase()
+        {
+            Camera.LookFrom(_ease.SavedYaw, _ease.SavedPitch);
+            Camera.Orthographic = _ease.SavedOrtho;
         }
 
         /// <summary>Heading and elevation in degrees a parallel view looks from (Top with forward up).</summary>
@@ -594,13 +667,6 @@ namespace VRMR.Render
                 OnCameraChanged();
             }
             else FrameDevices();
-        }
-
-        /// <summary>A click on an axis of the gizmo: the view from that side, or from the other side when it already is.</summary>
-        void LookAlongAxis(int axis)
-        {
-            var view = NavGizmo.Preset(axis);
-            SetView(view == View ? NavGizmo.Opposite(view) : view);
         }
 
         /// <summary>Tracks which part of the axis gizmo the pointer is over; true while it is over the gizmo.</summary>
@@ -703,8 +769,10 @@ namespace VRMR.Render
             var ev = Pointer(e, button, e.ClickCount);
             if (button == MouseButton.Left && ShowAxisGizmo && NavGizmo.Over(Camera, (float)AxisGizmoTop, ev.Position))
             {
-                // the gizmo comes before tools: a click on an axis picks a view, a drag on it orbits
-                _navPressed = NavGizmo.Hit(Camera, (float)AxisGizmoTop, ev.Position);
+                // the gizmo comes before tools: a click on an axis picks a view, on the backdrop the perspective
+                // view; a drag on it orbits
+                int axis = NavGizmo.Hit(Camera, (float)AxisGizmoTop, ev.Position);
+                _navPressed = axis >= 0 ? axis : NavGizmo.Backdrop;
                 _drag = Drag.Orbit;
                 _last = _pressedAt = ev.Position;
                 e.Pointer.Capture(this);
@@ -750,7 +818,7 @@ namespace VRMR.Render
             if (_drag == Drag.None) return;
             if (_navPressed >= 0)
             {
-                // a click on a gizmo axis until the pointer has really moved
+                // a click on the gizmo until the pointer has really moved
                 if (Vector2.Distance(ev.Position, _pressedAt) < 4) return;
                 _navPressed = -1;
             }
@@ -760,6 +828,7 @@ namespace VRMR.Render
             _last = ev.Position;
             if (_drag == Drag.Orbit)
             {
+                _ease.Active = false;
                 if (View != ViewPreset.Perspective)
                 {
                     // orbiting leaves the parallel view where it is
@@ -785,11 +854,12 @@ namespace VRMR.Render
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             base.OnPointerReleased(e);
-            int axis = _navPressed;
+            int pressed = _navPressed;
             _navPressed = -1;
             EndDrag(e, e.InitialPressMouseButton);
             e.Pointer.Capture(null);
-            if (axis >= 0) LookAlongAxis(axis);
+            var next = pressed < 0 ? null : NavGizmo.Target(pressed == NavGizmo.Backdrop ? -1 : pressed, true, View);
+            if (next != null) SetView(next.Value);
         }
 
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -859,6 +929,14 @@ namespace VRMR.Render
         }
 
         enum Drag { None, Orbit, Pan, Tool }
+
+        /// <summary>A change of view easing on screen, and the camera's real angles while a draw shows it on the way.</summary>
+        struct Ease
+        {
+            public bool Active, FromOrtho, SavedOrtho;
+            public double Start;
+            public float FromYaw, FromPitch, ToYaw, ToPitch, SavedYaw, SavedPitch;
+        }
     }
 
     /// <summary>How the 3D view looks at the scene: Side is the right side; Back, Left and Bottom come from the axis gizmo.</summary>

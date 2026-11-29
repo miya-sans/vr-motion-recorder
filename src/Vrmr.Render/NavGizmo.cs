@@ -13,8 +13,33 @@ namespace VRMR.Render
         /// <summary>Radius of the backdrop and length of the axes, in device-independent pixels.</summary>
         public const float Radius = 40f;
 
+        /// <summary>The backdrop around the axes, as a part a click can land on (axes are 0 to 5).</summary>
+        public const int Backdrop = 6;
+
         const float Arm = Radius * 0.78f, EndRadius = 8f, Margin = 14f;
         static readonly string[] Letters = { "X", "Y", "Z" };
+        static readonly string[] Names = { "Perspective", "Front", "Right", "Top", "Back", "Left", "Bottom" };
+
+        /// <summary>A view's name as the view info and the gizmo's label show it.</summary>
+        public static string ViewName(ViewPreset view)
+        {
+            return Names[MathX.Clamp((int)view, 0, Names.Length - 1)];
+        }
+
+        /// <summary>
+        ///     The view a click picks: the side of the axis under the pointer (the other side when it is the current view),
+        ///     or the perspective view from the backdrop between the axes. Null when the click changes nothing.
+        /// </summary>
+        public static ViewPreset? Target(int hot, bool over, ViewPreset current)
+        {
+            if (hot >= 0)
+            {
+                var view = Preset(hot);
+                return view == current ? Opposite(view) : view;
+            }
+
+            return over && current != ViewPreset.Perspective ? ViewPreset.Perspective : null;
+        }
 
         /// <summary>The centre on screen, with the backdrop's top edge at top.</summary>
         public static Vector2 Center(ViewCamera camera, float top)
@@ -88,9 +113,12 @@ namespace VRMR.Render
             };
         }
 
-        /// <summary>Draws the gizmo, far axes first. hot is the axis under the pointer (-1 for none).</summary>
+        /// <summary>
+        ///     Draws the gizmo, far axes first, and under it the name of the view a click would pick. hot is the axis under
+        ///     the pointer (-1 for none).
+        /// </summary>
         public static void Draw(VectorBatch batch, GlyphAtlas atlas, ViewCamera camera, ViewportTheme theme, float top,
-            int hot, bool over)
+            ViewPreset current, int hot, bool over)
         {
             var c = Center(camera, top);
             if (over) batch.Disc(c, Radius + 4, theme.Text.WithAlpha(22));
@@ -131,6 +159,16 @@ namespace VRMR.Render
 
                 if (hot == i) batch.Ring(p, EndRadius + 2.5f, theme.Text, 1.5f);
             }
+
+            var next = Target(hot, over, current);
+            if (next == null) return;
+            string name = ViewName(next.Value);
+            var size = atlas.Measure(name, theme.LabelSize, batch.Scale);
+            var at = new Vector2(c.X, c.Y + Radius + 8);
+            batch.RoundRect(new Vector2(at.X - size.X * 0.5f - 6, at.Y - 2),
+                new Vector2(at.X + size.X * 0.5f + 6, at.Y + size.Y + 2), 4, theme.Background.WithAlpha(210),
+                Rgba.Transparent);
+            atlas.Draw(batch, name, at, theme.LabelSize, theme.Text, TextAlign.Center);
         }
     }
 }

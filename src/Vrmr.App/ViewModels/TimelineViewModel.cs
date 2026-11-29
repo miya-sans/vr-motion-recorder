@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using VRMR.App.Services;
+using VRMR.App.Viewport;
 
 namespace VRMR.App.ViewModels
 {
     /// <summary>What a coverage lane shows.</summary>
-    public enum LaneKind { VrcIk, SteamVr, VrcPoses }
+    public enum LaneKind { VrcIk, SteamVr }
 
     /// <summary>Where a kind of data was recorded: a named lane of time spans.</summary>
     public sealed class TimelineLane
@@ -106,12 +107,6 @@ namespace VRMR.App.ViewModels
                 Name = "SteamVR", Kind = LaneKind.SteamVr,
                 Spans = hmd != null ? Coverage(hmd.T, 0.3) : new List<double[]>()
             });
-            var head = r.Stream(StreamKind.VrcHead);
-            d.Lanes.Add(new TimelineLane
-            {
-                Name = "VRChat poses", Kind = LaneKind.VrcPoses,
-                Spans = head != null ? Coverage(head.T, 0.5) : new List<double[]>()
-            });
             d.FaceActivity = FaceActivityOf(r, d.FaceStep);
             d.Gaps = TrackerGaps.For(r).ToList();
             var tl = VrcTimeline.For(r);
@@ -168,6 +163,7 @@ namespace VRMR.App.ViewModels
     public sealed class TimelineViewModel
     {
         readonly PlaybackClock _clock;
+        readonly Action _onContactsReady;
         readonly TakeParts _parts;
         readonly TakeSession _session;
         readonly IUiDispatcher _ui;
@@ -182,8 +178,10 @@ namespace VRMR.App.ViewModels
             _clock = clock;
             _ui = ui;
             _parts = parts;
+            _onContactsReady = () => _ui.Post(UpdateContacts);
             _session.TakeChanged += OnTakeChanged;
             _session.ClipChanged += RebuildData;
+            _session.ClipChanged += UpdateContacts;
             _session.EditsChanged += what =>
             {
                 if (what == "trackerGaps" || what == "*" || what == "calibration" || what == "vrcChanges")
@@ -199,6 +197,9 @@ namespace VRMR.App.ViewModels
 
         public Recording Take => _session.Take;
         public TimelineData Data { get; private set; }
+
+        /// <summary>The solved clip's foot contacts (the Feet lane), once they are worked out; empty until then.</summary>
+        public IReadOnlyList<ContactSpan> Contacts { get; private set; } = Array.Empty<ContactSpan>();
         public double Duration => Take != null ? Math.Max(0.01, Take.Duration) : 1;
         public double Playhead => _clock.Playhead;
         public double? PreviewTime { get; private set; }
@@ -283,6 +284,16 @@ namespace VRMR.App.ViewModels
                     }
                 });
             });
+        }
+
+        void UpdateContacts()
+        {
+            var clip = _session.Clip;
+            var track = clip == null ? null : ContactTrack.For(clip, _onContactsReady);
+            var spans = track?.Spans ?? Array.Empty<ContactSpan>();
+            if (ReferenceEquals(spans, Contacts)) return;
+            Contacts = spans;
+            Changed?.Invoke();
         }
 
         double Clamp(double t)

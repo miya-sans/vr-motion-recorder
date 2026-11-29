@@ -149,12 +149,16 @@ namespace VRMR.App.Tests
             foot = default;
             track.Apply(1, 120, Pose.Identity, ref foot, PoseGuides.FadeSeconds);
             Assert.Equal(1, foot.Contact);
+            // on the timeline: each foot stands before and after the jump, without sliding
+            Assert.Equal(4, track.Spans.Count);
+            Assert.Contains(track.Spans, c => !c.Right && c.Start < 0.05 && c.End > 0.9 && c.End < 1.05 && !c.Slid);
+            Assert.Contains(track.Spans, c => c.Right && c.Start > 1.45 && c.End > 2.45);
 
             var scene = new ViewScene();
             scene.SetProfile(p);
             clip.EvaluateNodes(30, scene.NodePos, scene.NodeRot);
-            new PoseGuides().ShowTake(scene, new ViewOptions { Contacts = true, Path = true }, clip, 30,
-                Pose.Identity, track);
+            new PoseGuides().ShowTake(scene, new ViewOptions { Contacts = true, Path = true, Ghosts = true }, clip,
+                30, Pose.Identity, track);
             Assert.True(scene.Guides.Valid);
             Assert.Equal(1, scene.Guides.Left.Contact);
             Assert.Equal(0, scene.Guides.Speed, 3);
@@ -162,6 +166,9 @@ namespace VRMR.App.Tests
             Assert.Equal(15, scene.PathNow);
             Assert.Equal(15, scene.PathTick);
             Assert.NotEmpty(scene.Footprints);
+            // ghosts 0.3 s (18 frames) before and after: the jump starts at frame 60, so both stand
+            Assert.Equal(2, scene.GhostCount);
+            Assert.Equal(scene.NodePos[p.Human[HumanBones.Hips]], scene.GhostPos[0][p.Human[HumanBones.Hips]]);
 
             new PoseGuides().ShowTake(scene, new ViewOptions(), clip, 30, Pose.Identity, track);
             Assert.False(scene.Guides.Valid);

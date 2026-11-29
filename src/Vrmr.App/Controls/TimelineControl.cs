@@ -113,7 +113,8 @@ namespace VRMR.App.Controls
 
         double LossLaneY(TimelineViewModel m)
         {
-            return RulerHeight + 6 + (m.Data?.Lanes.Count ?? 3) * LaneHeight;
+            // the coverage lanes and the Feet lane
+            return RulerHeight + 6 + ((m.Data?.Lanes.Count ?? 2) + 1) * LaneHeight;
         }
 
         /// <summary>
@@ -308,7 +309,7 @@ namespace VRMR.App.Controls
 
         string LaneBrush(LaneKind k)
         {
-            return k == LaneKind.VrcIk ? "SuccessBrush" : k == LaneKind.SteamVr ? "AccentBrush" : "VrcPoseBrush";
+            return k == LaneKind.VrcIk ? "SuccessBrush" : "AccentBrush";
         }
 
         void Text(DrawingContext c, string text, double x, double y, string brush, double size = 11)
@@ -360,6 +361,20 @@ namespace VRMR.App.Controls
                                 new Rect(X(sp[0]), y + 2, Math.Max(1, X(sp[1]) - X(sp[0])), LaneHeight - 4), 2);
                         y += LaneHeight;
                     }
+
+                    // foot contacts of the solve: the left foot above, the right below, a slide of 2 cm or more in amber
+                    foreach (var contact in m.Contacts)
+                    {
+                        double x0 = X(contact.Start), x1 = X(contact.End);
+                        if (x1 < left || x0 > right) continue;
+                        string brush = contact.Slid
+                            ? "WarningBrush"
+                            : contact.Right ? "LimbRightBrush" : "LimbLeftBrush";
+                        c.FillRectangle(_brushes.Faded(brush, 0.75),
+                            new Rect(x0, contact.Right ? y + 7 : y + 2, Math.Max(1, x1 - x0), 5), 1);
+                    }
+
+                    y += LaneHeight;
 
                     // tracking loss per tracker: repaired in red, kept as recorded in grey
                     foreach (var g in data.Gaps)
@@ -488,6 +503,9 @@ namespace VRMR.App.Controls
                     Text(c, lane.Name, 12, ly, "TextSecondaryBrush");
                     ly += LaneHeight;
                 }
+
+                Text(c, "Feet", 12, ly, "TextSecondaryBrush");
+                ly += LaneHeight;
 
                 Text(c, "Tracking loss", 12, ly, "TextSecondaryBrush");
                 ly += LaneHeight;
