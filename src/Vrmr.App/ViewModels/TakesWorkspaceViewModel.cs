@@ -392,7 +392,7 @@ namespace VRMR.App.ViewModels
                 }
                 else ShowEmpty = false;
             }
-            else if (nothing)
+            else if (nothing && (!_host.CaptureOn || !_host.Live.SteamVrConnected))
             {
                 ShowEmpty = true;
                 if (!_host.CaptureOn)
@@ -432,8 +432,8 @@ namespace VRMR.App.ViewModels
                 {
                     if (_host.Live.HasLiveMotion)
                     {
-                        Present();
                         UpdateAnimating();
+                        Present();
                     }
                 });
             else if (!watch)
@@ -453,9 +453,12 @@ namespace VRMR.App.ViewModels
             }
             else if (IsLive || _host.Recording.IsRecording)
             {
+                // A source that drops during presentation needs another frame to clear its scene.
+                bool live = _host.Live.HasLiveMotion;
                 _host.LivePresenter.Show(_view);
                 UpdateChipAvailability();
-                if (!_host.Live.HasLiveMotion) UpdateAnimating();
+                UpdateEmptyState();
+                if (!live) UpdateAnimating();
             }
         }
 

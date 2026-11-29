@@ -83,6 +83,51 @@ namespace VRMR.App.Tests
         // ------------------------------------------------------------------------------------------ live view and Devices panel
 
         [Fact]
+        public void LiveViewFollowsSteamVrThroughConnectDisconnectAndReconnect()
+        {
+            using var rig = new Rig();
+            var takes = rig.Shell.Takes;
+            var scene = rig.View.Scene;
+            Assert.True(takes.ShowEmpty);
+
+            rig.AttachSteamVr();
+            rig.SteamVr.Feed([], null, Clock.Now);
+            rig.Ui.Advance(1.05);
+            Assert.True(rig.View.Animating);
+            Assert.False(takes.ShowEmpty);
+            Assert.Empty(scene.Markers);
+            Assert.Contains("SteamVR: No devices are on", scene.Overlay);
+
+            rig.Feed();
+            rig.View.Tick(1 / 60.0);
+            Assert.Contains(scene.Markers, m => m.Kind == MarkerKind.Headset);
+
+            rig.View.OnSceneChanged = () =>
+            {
+                rig.SteamVr.Status = "SteamVR exited";
+                rig.SteamVr.Connected = false;
+                rig.View.OnSceneChanged = null;
+            };
+            rig.View.Tick(1 / 60.0);
+            Assert.True(rig.View.Animating);
+            rig.View.Tick(1 / 60.0);
+            Assert.False(rig.View.Animating);
+            Assert.True(takes.ShowEmpty);
+            Assert.Empty(scene.Markers);
+            Assert.Null(scene.PlayArea);
+            Assert.Contains("SteamVR: steamvr exited", scene.Overlay);
+            var steam = rig.Pill(SourceStatus.SteamVr);
+            Assert.Equal("waiting", steam.StateText);
+            Assert.Contains("SteamVR exited", steam.Detail);
+
+            rig.Feed();
+            rig.Ui.Advance(1.05);
+            Assert.True(rig.View.Animating);
+            Assert.False(takes.ShowEmpty);
+            Assert.Contains(scene.Markers, m => m.Kind == MarkerKind.Headset);
+        }
+
+        [Fact]
         public void TheLiveAvatarFollowsTheHeadsetInRestPoseThenSolvesAfterCalibration()
         {
             using var rig = new Rig();
@@ -639,12 +684,14 @@ namespace VRMR.App.Tests
         sealed class FakeView : IViewport
         {
             public int Changes, Framed;
+            public Action OnSceneChanged;
             public ViewScene Scene { get; } = new();
             public ViewOptions Options { get; } = new();
 
             public void SceneChanged()
             {
                 Changes++;
+                OnSceneChanged?.Invoke();
             }
 
             public void FrameAll() { }

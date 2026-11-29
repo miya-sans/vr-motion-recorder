@@ -664,13 +664,13 @@ namespace VRMR
         void Disconnect(string why)
         {
             if (!Connected) return;
+            Status = why;
             Connected = false;
             try { _shutdown(); }
             catch { }
 
             lock (_snapLock) Array.Clear(_devices, 0, _devices.Length);
             PlayArea = null;
-            Status = why;
             AppLog.Info("SteamVR disconnected: " + why);
         }
 
