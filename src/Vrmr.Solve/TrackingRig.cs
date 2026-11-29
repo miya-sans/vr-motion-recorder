@@ -1010,56 +1010,75 @@ namespace VRMR
         {
             var cands = devs.Where(d =>
                 d.DeviceClass == 3 || (d.DeviceClass == 2 && d.ControllerRole != 1 && d.ControllerRole != 2)).ToList();
-            var unassigned = new List<Tuple<PoseStream, Vec3>>();
-            CalHead(out var head);
-            // heights are taken below the headset, not above y = 0: a playspace moved up or down (playspace mover) must not
-            // change which tracker is which. H = the user's eye height in solver units (standing upright).
-            float H = Math.Max(0.3f, (UserEyeHeight > 0.3f ? UserEyeHeight : RealEyeHeight) * TrackScale);
+            var unassigned = new List<PoseStream>();
             foreach (var d in cands)
             {
-                BodyRole role;
+                d.AutoBodyRole = "";
                 string manual = d.BodyRole;
-                if (!string.IsNullOrEmpty(manual))
-                {
-                    if (manual == "None") continue;
-                    if (Enum.TryParse(manual, out role))
-                    {
-                        _trackers[role] = d;
-                        continue;
-                    }
-                }
-
-                string ct = d.ControllerType.ToLowerInvariant();
-                var hint = SteamRoles.FirstOrDefault(kv => ct.EndsWith(kv.Key));
-                if (hint.Key != null && !_trackers.ContainsKey(hint.Value))
-                {
-                    _trackers[hint.Value] = d;
-                    continue;
-                }
-
-                if (CalOvr(d, out var p)) unassigned.Add(Tuple.Create(d, p.pos));
+                if (manual == "None") continue;
+                if (!string.IsNullOrEmpty(manual) && Enum.TryParse(manual, out BodyRole role))
+                    _trackers[role] = d;
+                else unassigned.Add(d);
             }
 
-            // the whole take: VRChat's own assignment when its IK is in the take, else how each tracker moves (TrackerRoleFinder)
-            if (unassigned.Count > 0)
+            if (!CalibrationAuto && CalRaw(_hmd, out var head))
+                AssignFromPose(unassigned, head, CalRaw, "the calibration pose");
+
+            foreach (var d in unassigned.ToList())
             {
-                var tr = TrackerRoleFinder.For(_rec, _prof, unassigned.Select(u => u.Item1).ToList(), _hmd, _ctrlL,
-                    _ctrlR, UserEyeHeight > 0.3f ? UserEyeHeight : RealEyeHeight);
-                var placed = new List<string>();
-                foreach (var u in unassigned.ToList())
-                {
-                    if (!tr.Roles.TryGetValue(u.Item1, out var role) || _trackers.ContainsKey(role)) continue;
-                    _trackers[role] = u.Item1;
-                    u.Item1.Info["autoRole"] = role.ToString();
-                    unassigned.Remove(u);
-                    placed.Add($"{role} {u.Item1.Serial}" +
-                               (tr.Why.TryGetValue(u.Item1, out string why) && why.Length > 0 ? $" ({why})" : ""));
-                }
-
-                if (placed.Count > 0) RoleNotes.Add($"Tracker roles from {tr.Method}: {string.Join("; ", placed)}");
+                string hint = d.Info.GetStr("trackerRole", "");
+                if (hint.Length == 0) hint = Snapshot?.Find(d.Serial)?.TrackerRole ?? "";
+                hint = hint.Replace(' ', '_');
+                var steamRole = SteamRoles.FirstOrDefault(kv => kv.Key.Equals(hint, StringComparison.OrdinalIgnoreCase));
+                if (steamRole.Key == null)
+                    steamRole = SteamRoles.FirstOrDefault(kv =>
+                        d.ControllerType.EndsWith(kv.Key, StringComparison.OrdinalIgnoreCase));
+                if (steamRole.Key != null && !_trackers.ContainsKey(steamRole.Value))
+                    AssignAutomatic(unassigned, d, steamRole.Value, "SteamVR's tracker role");
             }
 
-            // geometric assignment relative to the head, using this avatar's own proportions (inputs are avatar-scaled)
+            if (unassigned.Count > 0 && DetectedTPose >= 0 &&
+                RawPose(DetectedTPose, out var tPoseHead, out _, out _, out _))
+            {
+                bool TrackerAtTPose(PoseStream stream, out Pose pose)
+                {
+                    bool ok = stream.Sample(DetectedTPose, out var pos, out var rot, 0.1);
+                    pose = new Pose(pos, rot);
+                    return ok;
+                }
+
+                AssignFromPose(unassigned, tPoseHead, TrackerAtTPose, "the take's T-pose");
+            }
+
+            if (unassigned.Count == 0) return;
+            var tr = TrackerRoleFinder.For(_rec, _prof, unassigned, _hmd, _ctrlL, _ctrlR,
+                UserEyeHeight > 0.3f ? UserEyeHeight : RealEyeHeight);
+            foreach (var d in unassigned.ToList())
+            {
+                if (!tr.Roles.TryGetValue(d, out var role) || _trackers.ContainsKey(role)) continue;
+                AssignAutomatic(unassigned, d, role, $"{tr.Method} ({tr.Why[d]})");
+            }
+        }
+
+        void AssignAutomatic(List<PoseStream> unassigned, PoseStream stream, BodyRole role, string source)
+        {
+            _trackers[role] = stream;
+            stream.AutoBodyRole = role.ToString();
+            unassigned.Remove(stream);
+            RoleNotes.Add($"Tracker role {role} {stream.Serial} from {source}");
+        }
+
+        delegate bool TrackerPose(PoseStream stream, out Pose pose);
+
+        void AssignFromPose(List<PoseStream> unassigned, Pose head, TrackerPose sample, string source)
+        {
+            if (unassigned.Count == 0) return;
+            var poses = new List<(PoseStream Stream, Vec3 Position)>();
+            foreach (var d in unassigned)
+                if (sample(d, out var pose)) poses.Add((d, pose.pos));
+
+            float H = Math.Max(0.3f, UserEyeHeight > 0.3f ? UserEyeHeight : RealEyeHeight);
+            // geometric assignment relative to the head, using this avatar's own proportions
             var yawInv = Quat.YawRotation(-head.rot.Yaw);
             float eyeRest = Math.Max(0.2f, _prof.EyeHeight);
             float k = H / eyeRest;
@@ -1078,10 +1097,10 @@ namespace VRMR
             float shoulderHalf = _prof.Has(HumanBones.LeftUpperArm)
                 ? Math.Abs(_prof.HumanRestPos(HumanBones.LeftUpperArm).x) * k
                 : 0.12f * H;
-            foreach (var u in unassigned.OrderBy(u => u.Item2.y))
+            foreach (var (stream, position) in poses.OrderBy(u => u.Position.y))
             {
-                var local = yawInv * (u.Item2 - new Vec3(head.pos.x, 0, head.pos.z));
-                float y = H - (head.pos.y - u.Item2.y); // height above the floor the headset implies
+                var local = yawInv * (position - head.pos);
+                float y = H + local.y; // height above the floor the headset implies
                 bool left = local.x < 0;
                 BodyRole? role = null;
                 if (Math.Abs(local.x) > shoulderHalf * 1.1f && y > yHips)
@@ -1108,9 +1127,7 @@ namespace VRMR
                     else continue;
                 }
 
-                _trackers[rr] = u.Item1;
-                u.Item1.Info["autoRole"] = rr.ToString();
-                RoleNotes.Add($"Tracker role {rr} {u.Item1.Serial} from its height at the calibration moment");
+                AssignAutomatic(unassigned, stream, rr, source);
             }
         }
 

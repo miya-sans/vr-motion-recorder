@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using VRMR.App.Services;
 
@@ -15,6 +16,7 @@ namespace VRMR.App.Viewport
         readonly Action<LiveIkPreview> _solve = static preview => preview.Solve();
         readonly SettingsStore _settings;
         readonly Dictionary<string, PoseStream> _streams = [];
+        IReadOnlyDictionary<string, string> _automaticTrackerRoles;
         bool _busy, _hasResult;
         BakedClip _clip, _result;
         List<OpenVRSource.Device> _devices;
@@ -34,13 +36,21 @@ namespace VRMR.App.Viewport
             calibrations.Changed += Invalidate;
             settings.Changed += what =>
             {
-                if (what == nameof(Settings.CalibrationDefaults)) Invalidate();
+                if (what == nameof(Settings.CalibrationDefaults) || what == nameof(Settings.TrackerRoleOverrides))
+                    Invalidate();
             };
         }
 
         void Invalidate()
         {
             Interlocked.Increment(ref _revision);
+        }
+
+        internal IReadOnlyDictionary<string, string> AutomaticTrackerRoles(OpenVRSource source)
+        {
+            lock (_gate)
+                return _hasResult && _source == source && _resultRevision == Volatile.Read(ref _revision)
+                    ? _automaticTrackerRoles : null;
         }
 
         public bool Show(ViewScene scene, AvatarProfile profile, OpenVRSource source,
@@ -164,6 +174,7 @@ namespace VRMR.App.Viewport
             _solver = null;
             _streams.Clear();
             var rec = new Recording();
+            var roles = _settings.Value.TrackerRoleOverrides;
             foreach (var device in _devices)
             {
                 if (!IsInput(device)) continue;
@@ -175,10 +186,11 @@ namespace VRMR.App.Viewport
                     {
                         ["class"] = device.Class, ["role"] = device.Role,
                         ["model"] = device.Model,
-                        ["ctype"] = string.IsNullOrEmpty(device.TrackerRole) ? device.ControllerType : device.TrackerRole,
+                        ["ctype"] = device.ControllerType,
                         ["trackerRole"] = device.TrackerRole
                     }
                 };
+                if (roles.TryGetValue(device.Serial, out string role)) stream.BodyRole = role;
                 // The rig discovers devices from streams with at least three samples.
                 for (int i = 0; i < 3; i++) stream.Add(i / 60.0, device.Pos, device.Rot);
                 _streams.Add(device.Serial, stream);
@@ -198,10 +210,13 @@ namespace VRMR.App.Viewport
                 solver.Configure(cal);
                 _rig.Calibrate(solver);
                 _clip = CreateClip(scale);
+                var automaticRoles = _streams.Where(kv => kv.Value.AutoBodyRole.Length > 0)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value.AutoBodyRole);
                 lock (_gate)
                 {
                     _hasResult = false;
                     _result = CreateClip(scale);
+                    _automaticTrackerRoles = automaticRoles;
                 }
 
                 _solver = solver;

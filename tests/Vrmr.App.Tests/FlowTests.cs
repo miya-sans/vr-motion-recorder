@@ -717,6 +717,40 @@ namespace VRMR.App.Tests
         }
 
         [Fact]
+        public async Task TakeTrackerRolePickerAppliesAndSavesAnOverride()
+        {
+            await HeadlessUi.RunAsync(async () =>
+            {
+                using var s = await OpenTake(trackers: true);
+                var session = s.Host.Session;
+                var takes = s.Shell.Takes;
+                takes.InspectorTab = TakesWorkspaceViewModel.TakeTab;
+                var view = s.Window.FindControl<UserControl>("TakesInspectorView").FindControl<UserControl>("TakeView");
+                var sections = VisualExtensions.GetVisualDescendants(view).OfType<Section>();
+                var calibration = Assert.Single(sections, section => Equals(section.Header, "Calibration"));
+                calibration.IsExpanded = true;
+                await HeadlessUi.SettleAsync();
+                Assert.Single(VisualExtensions.GetVisualDescendants(calibration).OfType<Section>(),
+                    section => Equals(section.Header, "Tracker roles")).IsExpanded = true;
+                await HeadlessUi.SettleAsync();
+
+                var tracker = s.Host.Trackers.Trackers().First();
+                var row = takes.Inspector.TrackerRows.First();
+                var picker = Assert.Single(VisualExtensions.GetVisualDescendants(view).OfType<ComboBox>(),
+                    combo => ReferenceEquals(combo.ItemsSource, row.RoleChoices));
+                Assert.True(picker.IsEffectivelyEnabled);
+                picker.SelectedIndex = Array.IndexOf(TrackerService.Roles, "Chest");
+
+                Assert.Equal("Chest", tracker.Stream.BodyRole);
+                await WaitSolved(s);
+                Assert.Equal("Chest", s.Host.Trackers.Trackers().First().Effective);
+                Assert.True(await session.SaveAsync());
+                Assert.Equal("Chest", RecordingIO.Load(session.Take.FilePath).Devices
+                    .First(d => d.Serial == tracker.Stream.Serial).BodyRole);
+            });
+        }
+
+        [Fact]
         public async Task TakeInspectorKeepsLiveCalibrationAvailableAfterClosingTheTake()
         {
             await HeadlessUi.RunAsync(async () =>

@@ -82,7 +82,8 @@ namespace VRMR.App.Services
             return take.Devices.Where(IsBodyTracker).Select(d => new TrackerRoleInfo
             {
                 Stream = d, Serial = d.Serial ?? "", Model = d.ModelNumber.Length > 0 ? d.ModelNumber : "Tracker",
-                AutoRole = d.Info.GetStr("autoRole", ""), Role = d.BodyRole ?? ""
+                AutoRole = d.AutoBodyRole,
+                Role = d.BodyRole ?? ""
             }).ToList();
         }
 
@@ -108,7 +109,7 @@ namespace VRMR.App.Services
         static string NameOf(PoseStream d)
         {
             string r = d.BodyRole;
-            if (string.IsNullOrEmpty(r)) r = d.Info.GetStr("autoRole", "");
+            if (string.IsNullOrEmpty(r)) r = d.AutoBodyRole;
             return string.IsNullOrEmpty(r) ? d.Serial : RoleLabel(r);
         }
 

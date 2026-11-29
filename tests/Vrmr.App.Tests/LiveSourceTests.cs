@@ -10,14 +10,17 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using VRMR.App.Composition;
+using VRMR.App.Controls;
 using VRMR.App.Platform;
 using VRMR.App.Services;
 using VRMR.App.ViewModels;
 using VRMR.App.Viewport;
 using VRMR.App.Views;
 using Xunit;
+using VisualExtensions = Avalonia.VisualTree.VisualExtensions;
 
 namespace VRMR.App.Tests
 {
@@ -283,6 +286,62 @@ namespace VRMR.App.Tests
         }
 
         // ------------------------------------------------------------------------------------------ recording
+
+        [Fact]
+        public async Task LiveCalibrationTrackerPickerSavesTheRoleForNewTakes()
+        {
+            await HeadlessUi.RunAsync(async () =>
+            {
+                using var rig = new Rig(realUi: new AvaloniaUiDispatcher());
+                var window = new MainWindow(rig.Shell) { Width = 1400, Height = 860 };
+                window.Show();
+                try
+                {
+                    var takes = rig.Shell.Takes;
+                    takes.InspectorTab = TakesWorkspaceViewModel.TakeTab;
+                    Assert.Empty(takes.Inspector.TrackerRows);
+                    rig.AttachSteamVr();
+                    rig.Feed();
+                    Assert.True(await HeadlessUi.WaitForAsync(() => takes.Inspector.TrackerRows.Count == 3));
+                    Assert.All(takes.Inspector.TrackerRows, row => Assert.Equal("Automatic", row.RoleChoices[0]));
+
+                    rig.Host.Recorder.Calib.CaptureNow("test T-pose");
+                    Assert.True(await HeadlessUi.WaitForAsync(() =>
+                    {
+                        rig.Host.LivePresenter.Show(rig.View);
+                        return takes.Inspector.TrackerRows.Any(row => row.RoleChoices[0] == "Automatic: Hips");
+                    }, 8000));
+
+                    var view = window.FindControl<UserControl>("TakesInspectorView").FindControl<UserControl>("TakeView");
+                    var calibration = Assert.Single(VisualExtensions.GetVisualDescendants(view).OfType<Section>(),
+                        section => Equals(section.Header, "Calibration"));
+                    calibration.IsExpanded = true;
+                    await HeadlessUi.SettleAsync();
+                    Assert.Single(VisualExtensions.GetVisualDescendants(calibration).OfType<Section>(),
+                        section => Equals(section.Header, "Tracker roles")).IsExpanded = true;
+                    await HeadlessUi.SettleAsync();
+
+                    const string serial = "SIM-HIP";
+                    var row = Assert.Single(takes.Inspector.TrackerRows, row => row.Title == serial);
+                    var picker = Assert.Single(VisualExtensions.GetVisualDescendants(calibration).OfType<ComboBox>(),
+                        combo => ReferenceEquals(combo.ItemsSource, row.RoleChoices));
+                    Assert.True(picker.IsEffectivelyEnabled);
+                    Assert.Equal("Automatic: Hips", picker.SelectedItem);
+                    picker.SelectedIndex = Array.IndexOf(TrackerService.Roles, "Chest");
+                    rig.Host.SettingsStore.Flush();
+                    Assert.Equal("Chest", Settings.Load(rig.Host.Settings.Paths).TrackerRoleOverrides[serial]);
+
+                    rig.Host.Recorder.StartRecording(null);
+                    for (int i = 0; i < 4; i++) rig.Feed();
+                    var take = rig.Host.Recorder.StopRecording();
+                    Assert.Contains(RecordingIO.Load(take.FilePath).Devices, d => d.BodyRole == "Chest");
+
+                    picker.SelectedIndex = 0;
+                    Assert.Empty(rig.Host.Settings.TrackerRoleOverrides);
+                }
+                finally { window.Close(); }
+            });
+        }
 
         [Fact]
         public void RecordingWritesATakeThatAppearsInTheLibraryOpensAndSolves()

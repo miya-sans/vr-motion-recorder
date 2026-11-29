@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Xunit;
 
@@ -30,6 +31,78 @@ namespace VRMR.Tests
             var rot = new Quat[c.Profile.Nodes.Count];
             c.EvaluateNodes(c.FrameAt(t), pos, rot);
             return pos[c.Profile.Human[bone]];
+        }
+
+        [Fact]
+        public void LinkedCalibrationAssignsRolesForALyingDownTake()
+        {
+            var take = SyntheticTake.Create();
+            var snapshot = CalibrationSnapshot.FromTakeMoment(take, SyntheticTake.CalibrationTime, "");
+            take.Edits.Snapshot = snapshot;
+            take.Edits.CalibrationTime = EditList.UseSnapshot;
+            var hips = take.Devices.Single(d => d.Serial == "TRK-HIPS");
+            hips.Info["trackerRole"] = "Chest";
+            LayDown(take);
+
+            var rig = new TrackingRig(take, Mannequin.Profile(), 1f, new CalibrationSettings());
+
+            Assert.Equal(-1d, rig.DetectedTPose);
+            Assert.Equal("Hips", hips.AutoBodyRole);
+            Assert.Contains(rig.RoleNotes, n => n.Contains("Hips TRK-HIPS from the calibration pose"));
+        }
+
+        [Fact]
+        public void SteamVrRolesTakePriorityOverTheDetectedTPose()
+        {
+            var take = SyntheticTake.Create();
+            take.Edits.CalibrationTime = -1;
+            var hips = take.Devices.Single(d => d.Serial == "TRK-HIPS");
+            hips.Info["trackerRole"] = "Left Elbow";
+
+            var rig = new TrackingRig(take, Mannequin.Profile(), 1f, new CalibrationSettings());
+
+            Assert.True(rig.DetectedTPose >= 0);
+            Assert.Equal("LeftElbow", hips.AutoBodyRole);
+            Assert.Contains(rig.RoleNotes, n => n.Contains("from the take's T-pose"));
+        }
+
+        [Fact]
+        public void ManualRolesReserveTheirSlotsBeforeAutomaticRolesAreAssigned()
+        {
+            var take = SyntheticTake.Create();
+            var hips = take.Devices.Single(d => d.Serial == "TRK-HIPS");
+            var rightFoot = take.Devices.Single(d => d.Serial == "TRK-FOOT-R");
+            rightFoot.BodyRole = "Hips";
+            hips.Info["trackerRole"] = "Chest";
+
+            var rig = new TrackingRig(take, Mannequin.Profile(), 1f, new CalibrationSettings());
+
+            Assert.True(rig.HasTrackerStream(BodyRole.Hips));
+            Assert.False(rig.HasTrackerStream(BodyRole.RightFoot));
+            Assert.Equal("Chest", hips.AutoBodyRole);
+        }
+
+        [Fact]
+        public void LyingDownWithNoCalibrationDoesNotInferRolesFromMotion()
+        {
+            var take = SyntheticTake.Create();
+            take.Edits.CalibrationTime = -1;
+            LayDown(take);
+
+            var rig = new TrackingRig(take, Mannequin.Profile(), 1f, new CalibrationSettings());
+
+            Assert.Empty(rig.RoleNotes);
+        }
+
+        static void LayDown(Recording take)
+        {
+            var tilt = Quat.EulerUnity(90, 0, 0);
+            foreach (var stream in take.Devices)
+                for (int i = 0; i < stream.Count; i++)
+                {
+                    stream.P[i] = tilt * stream.P[i] + new Vec3(0, 0.8f, 0);
+                    stream.R[i] = tilt * stream.R[i];
+                }
         }
 
         [Fact]

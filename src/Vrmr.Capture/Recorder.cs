@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -47,6 +48,7 @@ namespace VRMR
         long _lastHumrTake = -1;
         string _lastVrc = "";
         double _recStart;
+        ImmutableDictionary<string, string> _recordingTrackerRoles = [];
 
         /// <summary>
         ///     Trigger edges (both / left / right / none, with hysteresis) go into the take as events: VRChat confirms its
@@ -358,7 +360,11 @@ namespace VRMR
                 if (st == null)
                 {
                     st = rec.AddStream(kind, name, info);
-                    if (kind == StreamKind.OpenVRDevice) _deviceStreams[name] = st;
+                    if (kind == StreamKind.OpenVRDevice)
+                    {
+                        _deviceStreams[name] = st;
+                        if (_recordingTrackerRoles.TryGetValue(name, out string role)) st.BodyRole = role;
+                    }
                     created = true;
                 }
 
@@ -462,9 +468,15 @@ namespace VRMR
         {
             return new Dictionary<string, object>
             {
-                ["serial"] = d.Serial, ["class"] = d.Class, ["role"] = d.Role, ["model"] = d.Model,
+                ["serial"] = d.Serial,
+                ["class"] = d.Class,
+                ["role"] = d.Role,
+                ["model"] = d.Model,
                 ["ctype"] = d.ControllerType,
-                ["system"] = d.TrackingSystem, ["manufacturer"] = d.Manufacturer, ["renderModel"] = d.RenderModel
+                ["trackerRole"] = d.TrackerRole,
+                ["system"] = d.TrackingSystem,
+                ["manufacturer"] = d.Manufacturer,
+                ["renderModel"] = d.RenderModel
             };
         }
 
@@ -637,6 +649,7 @@ namespace VRMR
             for (int k = 2; File.Exists(path); k++)
                 path = Path.Combine(_settings.RecordingsDir, $"{now:yyyy-MM-dd_HH-mm-ss}_{k}.vrmr");
             _recStart = Clock.Now;
+            _recordingTrackerRoles = _settings.TrackerRoleOverrides;
             _deviceStreams.Clear();
             _humrOffset.Clear();
             _humrFrameTake.Clear();

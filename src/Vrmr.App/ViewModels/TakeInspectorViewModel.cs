@@ -16,33 +16,35 @@ namespace VRMR.App.ViewModels
     public partial class TrackerRowViewModel : ObservableObject
     {
         readonly TrackerRoleInfo _info;
-        readonly bool _ready;
-        readonly TrackerService _trackers;
+        readonly Action<int> _setRole;
 
         [ObservableProperty] int _roleIndex;
 
         public TrackerRowViewModel(TrackerService trackers, TrackerRoleInfo info)
+            : this(info, value => trackers.SetRole(info.Stream, value)) { }
+
+        public TrackerRowViewModel(TrackerRoleInfo info, Action<int> setRole)
         {
-            _trackers = trackers;
             _info = info;
+            _setRole = setRole;
             var labels = TrackerService.RoleLabels.ToList();
             if (info.AutoRole.Length > 0) labels[0] = "Automatic: " + TrackerService.RoleLabel(info.AutoRole);
             RoleChoices = labels;
             int i = Array.IndexOf(TrackerService.Roles, info.Role.Length == 0 ? "Auto" : info.Role);
             _roleIndex = i < 0 ? 0 : i;
-            _ready = true;
         }
 
         public string Title => string.IsNullOrEmpty(_info.Serial) ? _info.Model : _info.Serial;
+        internal string AutomaticRole => _info.AutoRole;
 
         public string Tip =>
-            $"{_info.Model} {_info.Serial}\nAutomatic uses VRChat's own assignment when the take has it, else the role is found from how the tracker moves (known after the first solve).";
+            $"{_info.Model} {_info.Serial}\nChoose the role or use Automatic.";
 
         public IReadOnlyList<string> RoleChoices { get; }
 
         partial void OnRoleIndexChanged(int value)
         {
-            if (_ready) _trackers.SetRole(_info.Stream, value);
+            if (value >= 0 && value < TrackerService.Roles.Length) _setRole(value);
         }
     }
 
@@ -234,10 +236,19 @@ namespace VRMR.App.ViewModels
             _avatars = host.TakeAvatars;
             Settings = new CalibrationSettingsViewModel(_calibration, () => _session.Clip);
             _session.TakeChanged += SyncAll;
-            _session.EditsChanged += what => SyncEdits();
+            _session.EditsChanged += what =>
+            {
+                if (what == "roles") host.Ui.Post(SyncEdits);
+                else SyncEdits();
+            };
             _session.ClipChanged += SyncSolve;
             _session.SolveChanged += SyncSolveState;
             workspace.CalibrationViewChanged += SyncNudgeRows;
+            workspace.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(workspace.ShowTakeTab) && workspace.ShowTakeTab && workspace.IsLive)
+                    SyncLiveTrackerRows();
+            };
             _session.DirtyChanged += () => { IsDirty = _session.Dirty; };
             _calibration.Changed += SyncCalibration;
             host.Avatars.Updated += () => host.Ui.Post(SyncAvatar);
@@ -716,10 +727,14 @@ namespace VRMR.App.ViewModels
         void SyncTrackers()
         {
             var r = _session.Take;
-            TrackerRows.Clear();
-            foreach (var t in _trackers.Trackers()) TrackerRows.Add(new TrackerRowViewModel(_trackers, t));
-            NoTrackers = r != null && TrackerRows.Count == 0;
-            RolesSummary = _trackers.RolesSummary();
+            if (r == null) SyncLiveTrackerRows(true);
+            else
+            {
+                TrackerRows.Clear();
+                foreach (var t in _trackers.Trackers()) TrackerRows.Add(new TrackerRowViewModel(_trackers, t));
+                NoTrackers = TrackerRows.Count == 0;
+                RolesSummary = _trackers.RolesSummary();
+            }
 
             var selected = SelectedLoss?.Gap;
             Losses.Clear();
@@ -738,6 +753,45 @@ namespace VRMR.App.ViewModels
             foreach (var m in _markable) MarkTrackers.Add(m.name);
             MarkTrackerIndex = _markable.Count == 0 ? -1 : Math.Max(0, Math.Min(_markable.Count - 1, keep));
             CanMarkLost = _workspace.Timeline.HasSelection;
+        }
+
+        void SyncLiveTrackerRows(bool force = false)
+        {
+            var automatic = _host.LivePresenter.AutomaticTrackerRoles();
+            var devices = _host.Live.Devices()
+                .Where(d => !string.IsNullOrEmpty(d.Serial) && (d.Class == 3 || d.Class == 2 && d.Role is not (1 or 2)))
+                .OrderBy(d => d.Serial, StringComparer.Ordinal)
+                .Select(d => (Device: d, AutoRole: automatic?.GetValueOrDefault(d.Serial) ?? "")).ToList();
+            if (!force && devices.Select(d => (d.Device.Serial, d.AutoRole))
+                    .SequenceEqual(TrackerRows.Select(row => (row.Title, row.AutomaticRole))))
+                return;
+
+            var roles = _host.Settings.TrackerRoleOverrides;
+            TrackerRows.Clear();
+            foreach (var (d, autoRole) in devices)
+            {
+                string serial = d.Serial;
+                var info = new TrackerRoleInfo
+                {
+                    Serial = serial,
+                    Model = d.Model,
+                    AutoRole = autoRole,
+                    Role = roles.TryGetValue(serial, out string role) ? role : ""
+                };
+                TrackerRows.Add(new TrackerRowViewModel(info, value => SetLiveTrackerRole(serial, value)));
+            }
+
+            NoTrackers = TrackerRows.Count == 0;
+            RolesSummary = "";
+        }
+
+        void SetLiveTrackerRole(string serial, int roleIndex)
+        {
+            if (!_workspace.IsLive) return;
+            var roles = _host.Settings.TrackerRoleOverrides;
+            var next = roleIndex == 0 ? roles.Remove(serial) : roles.SetItem(serial, TrackerService.Roles[roleIndex]);
+            if (next != roles)
+                _host.SettingsStore.Update(nameof(VRMR.Settings.TrackerRoleOverrides), s => s.TrackerRoleOverrides = next);
         }
 
         void SyncCalibration()
@@ -882,13 +936,17 @@ namespace VRMR.App.ViewModels
             if (st == SolveState.Failed) SolveLine = "Solve failed: " + _session.SolveError;
         }
 
-        /// <summary>The inspector became visible or hidden: the calibration watch text only refreshes while it shows.</summary>
+        /// <summary>Starts or stops refreshing Live calibration information with the inspector.</summary>
         public void SetVisible(bool visible)
         {
             if (visible && _watchTimer == null && _host.CaptureOn)
             {
                 WatchText = _calibration.WatchText();
-                _watchTimer = _host.Ui.Every(TimeSpan.FromSeconds(2), () => WatchText = _calibration.WatchText());
+                _watchTimer = _host.Ui.Every(TimeSpan.FromSeconds(2), () =>
+                {
+                    WatchText = _calibration.WatchText();
+                    if (_workspace.ShowTakeTab && _workspace.IsLive) SyncLiveTrackerRows();
+                });
             }
             else if (!visible)
             {

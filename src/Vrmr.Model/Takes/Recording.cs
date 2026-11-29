@@ -109,8 +109,11 @@ namespace VRMR
         public string ModelNumber => Info.GetStr("model", "");
         public string ControllerType => Info.GetStr("ctype", "");
 
-        /// <summary>User/auto assigned body role (e.g. "Hips", "LeftFoot"); empty = unassigned.</summary>
+        /// <summary>The manual body role (e.g. "Hips", "LeftFoot"); empty uses automatic assignment.</summary>
         public string BodyRole { get => Info.GetStr("bodyRole", ""); set => Info["bodyRole"] = value ?? ""; }
+
+        /// <summary>The automatic role from the current solve, if assigned.</summary>
+        public string AutoBodyRole { get; set; } = "";
 
         public double Rate
         {

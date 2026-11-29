@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using VRMR.App.Services;
 
 namespace VRMR.App.Viewport
@@ -19,6 +20,12 @@ namespace VRMR.App.Viewport
         public LivePresenter(LiveService live) { _live = live; }
 
         internal LiveIkPreview Ik { get; init; }
+
+        internal IReadOnlyDictionary<string, string> AutomaticTrackerRoles()
+        {
+            var source = _live.Recorder.OpenVR;
+            return source?.Connected == true ? Ik?.AutomaticTrackerRoles(source) : null;
+        }
 
         /// <summary>Fills the view with the live state only.</summary>
         public void Show(IViewport view)

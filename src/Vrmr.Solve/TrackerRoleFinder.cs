@@ -6,21 +6,20 @@ using System.Runtime.CompilerServices;
 namespace VRMR
 {
     /// <summary>
-    ///     Which body part each SteamVR tracker is on (hips, chest, elbows, knees, feet), worked out from the whole take:
+    ///     Which body part each SteamVR tracker is on (hips, chest, elbows, knees, feet), worked out from standing motion:
     ///     * with VRChat's own IK in the take (HUMR): VRChat's own assignment. A tracker on a bone keeps its distances to the
     ///     headset and the two controllers changing exactly like that bone's distances to VRChat's head and hands, so each
     ///     tracker is matched to the bone whose distance curves it follows best (offsets removed), one bone per tracker;
     ///     * otherwise from how the tracker moves while the user stands: how far below the eyes it stays (feet, knees, hips,
     ///     chest by the avatar's proportions), and whether it stays within a forearm of one controller (an elbow).
-    ///     Both are independent of where the playspace floor is and of the calibration pose (a T-pose or arms down).
-    ///     TrackingRig falls back to the heights at the calibration moment when neither is conclusive.
+    ///     Used when calibration, SteamVR roles and the take's T-pose leave a tracker unassigned.
     /// </summary>
     public static class TrackerRoleFinder
     {
         static readonly ConditionalWeakTable<Recording, Result> _cache = new();
         static readonly object _lock = new();
 
-        /// <summary>Diagnostics: false = only the old heights at the calibration moment.</summary>
+        /// <summary>Enables the standing-motion fallback.</summary>
         public static bool Enabled = true;
 
         static readonly BodyRole[] Roles =
@@ -53,7 +52,7 @@ namespace VRMR
             lock (_lock)
             {
                 if (_cache.TryGetValue(rec, out var hit) &&
-                    trackers.All(t => hit.Roles.ContainsKey(t) || hit.Why.ContainsKey(t))) return hit;
+                    hit.Why.Count == trackers.Count && trackers.All(hit.Why.ContainsKey)) return hit;
                 var res = new Result();
                 if (Enabled && trackers.Count > 0 && hmd != null)
                 {
@@ -124,7 +123,8 @@ namespace VRMR
                 double t = h.T[i];
                 if (t - last < 0.1) continue;
                 if (notTracking.Any(sp => t >= sp[0] - 0.5 && t <= sp[1] + 0.5)) continue;
-                if (!hmd.Sample(t + lag, out var ph, out _, 0.05) || !cl.Sample(t + lag, out var pl, out _, 0.05) ||
+                if (!hmd.Sample(t + lag, out var ph, out var qh, 0.05) || !IsUpright(ph, qh) ||
+                    !cl.Sample(t + lag, out var pl, out _, 0.05) ||
                     !cr.Sample(t + lag, out var pr, out _, 0.05)) continue;
                 var r = new Quat[HumanBones.Count];
                 for (int b = 0; b < HumanBones.Count; b++)
@@ -276,22 +276,28 @@ namespace VRMR
 
         // ------------------------------------------------------------------ from motion (no VRChat IK in the take)
 
+        static bool IsUpright(Vec3 head, Quat rotation)
+        {
+            return head.y > 0.6f && (rotation * Vec3.Up).y > 0.7f;
+        }
+
         static void FromMotion(Recording rec, AvatarProfile prof, List<PoseStream> trackers, PoseStream hmd,
             PoseStream cl, PoseStream cr, float userEye, Result res)
         {
             // standing frames: the headset within 15% of its usual standing height
             var hs = new List<float>();
             for (double t = 0; t < rec.Duration; t += 0.1)
-                if (hmd.Sample(t, out var p, out _, 0.05))
+                if (hmd.Sample(t, out var p, out var q, 0.05) && IsUpright(p, q))
                     hs.Add(p.y);
             if (hs.Count < 30) return;
             hs.Sort();
             float standH = hs[(int)(hs.Count * 0.8)];
             float eye = userEye > 0.5f ? userEye : standH;
+            float minHeadY = Math.Max(standH * 0.85f, eye * 0.7f);
             var stats = trackers.Select(_ => new List<float[]>()).ToList();
             for (double t = 0; t < rec.Duration; t += 0.1)
             {
-                if (!hmd.Sample(t, out var ph, out var qh, 0.05) || ph.y < standH * 0.85f) continue;
+                if (!hmd.Sample(t, out var ph, out var qh, 0.05) || ph.y < minHeadY || !IsUpright(ph, qh)) continue;
                 Vec3 pl = Vec3.Zero, pr = Vec3.Zero;
                 bool hl = cl != null && cl.Sample(t, out pl, out _, 0.05),
                     hr = cr != null && cr.Sample(t, out pr, out _, 0.05);

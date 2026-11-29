@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Text;
 
@@ -28,6 +29,10 @@ namespace VRMR
 
         public CalibrationSettings CalibrationDefaults = new(); // used by clips without their own calibration settings
         public int CalibrationCountdownSeconds = 5; // 0 follows VRChat
+
+        /// <summary>Manual Live tracker assignments keyed by local SteamVR device serial.</summary>
+        public ImmutableDictionary<string, string> TrackerRoleOverrides { get; set; } = [];
+
         public int RecordCountdownSeconds;
         public bool CaptureFingers = true; // SteamVR Skeletal Input (Index finger tracking)
 
@@ -192,6 +197,11 @@ namespace VRMR
                 foreach (var kv in map)
                     if (kv.Value is string v)
                         AvatarModelMap[kv.Key] = v;
+            var roles = d.GetObj("trackerRoleOverrides");
+            if (roles != null)
+                foreach (var kv in roles)
+                    if (kv.Value is string role && role.Length > 0)
+                        TrackerRoleOverrides = TrackerRoleOverrides.SetItem(kv.Key, role);
             DefaultAvatar = d.GetStr("defaultAvatar", DefaultAvatar);
             UseOscQuery = d.GetBool("useOscQuery", UseOscQuery);
             ListenLegacyPort = d.GetBool("udpFallback", ListenLegacyPort);
@@ -298,6 +308,9 @@ namespace VRMR
             d["recordTriggerParam"] = RecordTriggerParam;
             d["previewWhileRecording"] = PreviewWhileRecording;
             d["calibrationDefaults"] = CalibrationDefaults.ToJson();
+            var roles = new Dictionary<string, object>();
+            foreach (var kv in TrackerRoleOverrides) roles[kv.Key] = kv.Value;
+            d["trackerRoleOverrides"] = roles;
             d["watchCalibrations"] = WatchCalibrations;
             d["autoLinkCalibration"] = AutoLinkCalibration;
             d["exportFps"] = ExportFps;

@@ -72,23 +72,6 @@
             </StackPanel>
           </c:Section>
 
-          <c:Section Header="Tracker roles" Level="2" IsExpanded="False" StateKey="take.trackers"
-                     Summary="{Binding RolesSummary}"
-                     ToolTip.Tip="Which body part each tracker is on. Automatic uses VRChat's own assignment when the take has it, else it is found from how each tracker moves.">
-            <StackPanel>
-              <TextBlock Classes="note" Text="This take has no body trackers." IsVisible="{Binding NoTrackers}" />
-              <ItemsControl ItemsSource="{Binding TrackerRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TrackerRowViewModel">
-                    <c:FieldRow Label="{Binding Title}" ToolTip.Tip="{Binding Tip}">
-                      <ComboBox ItemsSource="{Binding RoleChoices}" SelectedIndex="{Binding RoleIndex}" />
-                    </c:FieldRow>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </c:Section>
-
           <c:Section Header="Tracking loss" Level="2" IsExpanded="False" StateKey="take.losses"
                      Summary="{Binding LossSummary}" SummaryTone="{Binding LossTone}"
                      ToolTip.Tip="A tracker you lay on, one that is hidden from the base stations, or one that dies. Such stretches are found by themselves and repaired by carrying the tracker along with its neighbour. They show in red on the timeline's Tracking loss lane.">
@@ -209,6 +192,23 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </StackPanel>
+
+          <c:Section Header="Tracker roles" Level="2" IsExpanded="False" StateKey="take.trackers"
+                     Summary="{Binding RolesSummary}"
+                     ToolTip.Tip="Set a role or use Automatic. Live assignments apply to the preview and new recordings.">
+            <StackPanel>
+              <TextBlock Classes="note" Text="No body trackers." IsVisible="{Binding NoTrackers}" />
+              <ItemsControl ItemsSource="{Binding TrackerRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TrackerRowViewModel">
+                    <c:FieldRow Label="{Binding Title}" ToolTip.Tip="{Binding Tip}">
+                      <ComboBox ItemsSource="{Binding RoleChoices}" SelectedIndex="{Binding RoleIndex, Mode=TwoWay}" />
+                    </c:FieldRow>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:Section>
 
           <takes:CalibrationSettingsView DataContext="{Binding Settings}" />
 
