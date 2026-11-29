@@ -19,6 +19,11 @@ namespace VRMR.App.Viewport
         readonly TakeSession _session;
         SteamVRRoom _room;
         Recording _roomOf;
+
+        /// <summary>The render model of each role's device, for the clip they were worked out for.</summary>
+        Dictionary<string, string> _models = new();
+
+        BakedClip _modelsOf;
         bool _calibrationPose;
 
         public TakePresenter(TakeSession session, PlaybackClock clock, RoomService rooms)
@@ -144,6 +149,12 @@ namespace VRMR.App.Viewport
             }
 
             if (scene.Profile != c.Profile) scene.SetProfile(c.Profile);
+            if (_modelsOf != c)
+            {
+                _modelsOf = c;
+                _models = RenderModels(r);
+            }
+
             var calPose = CalibrationPose ? CalibrationAt(c, f) : null;
             ShownCalibration = calPose;
             _face.Clear();
@@ -199,6 +210,7 @@ namespace VRMR.App.Viewport
                 var pose = toView * kv.Value;
                 if (PreviewOffsets.TryGetValue(kv.Key, out var d)) pose = new Pose(pose.pos + d, pose.rot);
                 var m = DeviceMarker(kv.Key, pose, size, cal.Unused.Contains(kv.Key));
+                m.RenderModel = _models.GetValueOrDefault(kv.Key);
                 if (kv.Key == SelectedTracker) m.Tint = MarkerTint.Accent;
                 scene.Markers.Add(m);
             }
@@ -236,7 +248,35 @@ namespace VRMR.App.Viewport
             float size = c.Calibration != null && c.Calibration.TrackScale > 0.05f ? c.Calibration.TrackScale : 1f;
             foreach (var kv in c.Trackers)
                 if (c.TrackerValid[kv.Key][f])
-                    scene.Markers.Add(DeviceMarker(kv.Key, kv.Value[f], size, false));
+                {
+                    var m = DeviceMarker(kv.Key, kv.Value[f], size, false);
+                    m.RenderModel = _models.GetValueOrDefault(kv.Key);
+                    scene.Markers.Add(m);
+                }
+        }
+
+        /// <summary>
+        ///     The render model of each role's device in a take: the headset, the controllers by hand, and the trackers by
+        ///     the body role set or found for them.
+        /// </summary>
+        static Dictionary<string, string> RenderModels(Recording r)
+        {
+            var models = new Dictionary<string, string>();
+            foreach (var d in r.Devices)
+            {
+                string model = d.Info.GetStr("renderModel", "");
+                if (model.Length == 0) continue;
+                string role = d.DeviceClass == 1
+                    ? "Head"
+                    : d.DeviceClass == 2 && d.ControllerRole == 1
+                        ? "LeftHand"
+                        : d.DeviceClass == 2 && d.ControllerRole == 2
+                            ? "RightHand"
+                            : d.BodyRole.Length > 0 ? d.BodyRole : d.AutoBodyRole;
+                if (!string.IsNullOrEmpty(role)) models.TryAdd(role, model);
+            }
+
+            return models;
         }
 
         static int NearestSourceFrame(BakedClip clip, double time)

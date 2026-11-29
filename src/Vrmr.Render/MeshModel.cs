@@ -51,13 +51,23 @@ namespace VRMR.Render
 
         public static TextureData From(SkinnedAvatar.Texture t)
         {
-            if (t?.Px == null) return null;
-            var d = new TextureData { Width = t.W, Height = t.H, Cutout = t.Cutout, Rgba = new byte[t.Px.Length * 4] };
-            for (int i = 0, o = 0; i < t.Px.Length; i++, o += 4)
+            return t?.Px == null ? null : From(t.Px, t.W, t.H, t.Cutout);
+        }
+
+        /// <summary>An opaque texture from decoded pixels; null for none.</summary>
+        public static TextureData From(TexturePixels p)
+        {
+            return p?.Argb == null || p.Argb.Length < p.Width * p.Height ? null : From(p.Argb, p.Width, p.Height, false);
+        }
+
+        static TextureData From(int[] argb, int width, int height, bool cutout)
+        {
+            var d = new TextureData { Width = width, Height = height, Cutout = cutout, Rgba = new byte[argb.Length * 4] };
+            for (int i = 0, o = 0; i < argb.Length; i++, o += 4)
             {
-                uint c = (uint)t.Px[i];
+                uint c = (uint)argb[i];
                 uint a = c >> 24, r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-                if (t.Cutout)
+                if (cutout)
                 {
                     r = (r * a + 127) / 255;
                     g = (g * a + 127) / 255;
@@ -330,6 +340,57 @@ namespace VRMR.Render
                 m.BoneBindRot[i] = profile.RestWorldRot[boneNodes[i]];
             }
 
+            return m;
+        }
+
+        /// <summary>
+        ///     Packs a rigid model such as a device's: one part on one bone (node 0), so a single pose places it. Returns
+        ///     null for null or a mesh without triangles.
+        /// </summary>
+        public static MeshModel Create(RigidMesh mesh)
+        {
+            if (mesh == null || mesh.Triangles.Length < 3) return null;
+            var texture = TextureData.From(mesh.Texture);
+            var m = new MeshModel
+            {
+                NodeCount = 1,
+                SourcePath = mesh.Name,
+                TriangleCount = mesh.Triangles.Length / 3,
+                Textures = texture == null ? Array.Empty<TextureData>() : new[] { texture }
+            };
+            m._parts.Add(new MeshPart { Name = mesh.Name, Triangles = m.TriangleCount });
+            m.Vertices = new MeshVertex[mesh.Positions.Length];
+            for (int i = 0; i < m.Vertices.Length; i++)
+            {
+                var p = mesh.Positions[i];
+                var n = i < mesh.Normals.Length ? mesh.Normals[i] : Vec3.Zero;
+                var uv = i < mesh.Uvs.Length ? mesh.Uvs[i] : default;
+                m.Vertices[i] = new MeshVertex
+                {
+                    X = p.x,
+                    Y = p.y,
+                    Z = p.z,
+                    U = uv.X,
+                    V = 1f - uv.Y, // image rows run top to bottom
+                    Morph = -1,
+                    W0 = 65535,
+                    NX = (sbyte)Math.Round(MathX.Clamp(n.x, -1, 1) * 127),
+                    NY = (sbyte)Math.Round(MathX.Clamp(n.y, -1, 1) * 127),
+                    NZ = (sbyte)Math.Round(MathX.Clamp(n.z, -1, 1) * 127)
+                };
+            }
+
+            m.Indices = Array.ConvertAll(mesh.Triangles, t => (uint)t);
+            m.SubMeshes = new[]
+            {
+                new SubMesh { Part = 0, Texture = texture == null ? -1 : 0, IndexStart = 0, IndexCount = m.Indices.Length }
+            };
+            m.PartFirstSub = new[] { 0 };
+            m.PartSubCount = new[] { 1 };
+            m.PartMorphs = new[] { Array.Empty<MorphRow>() };
+            m.BoneNodes = new[] { 0 };
+            m.BoneBindPos = new[] { Vec3.Zero };
+            m.BoneBindRot = new[] { Quat.Identity };
             return m;
         }
 

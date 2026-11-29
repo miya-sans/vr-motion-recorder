@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using VRMR.App.Controls;
 using VRMR.App.ViewModels;
 using VRMR.App.Viewport;
@@ -72,6 +73,9 @@ namespace VRMR.App.Views
                 if (_shell.TimelineOpen) _shell.TimelineHeight = CentreGrid.RowDefinitions[2].ActualHeight;
             };
             View.Meshes = shell.Host.Meshes;
+            var machine = shell.Host.Options.Paths.Machine;
+            View.DeviceModels = new DeviceModels(SteamVRLocator.RuntimeDir(machine),
+                SteamVRLocator.ExternalDrivers(machine), action => Dispatcher.UIThread.Post(action));
             View.HiddenMeshes = shell.Host.AvatarService.HiddenMeshes;
             shell.Host.SettingsStore.Changed += what =>
             {

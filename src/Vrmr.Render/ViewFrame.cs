@@ -29,6 +29,12 @@ namespace VRMR.Render
         /// <summary>Base stations: half angles of the field of view in degrees (0 = the default).</summary>
         public float FovLeft, FovRight, FovTop, FovBottom;
 
+        /// <summary>
+        ///     The device's own model (<see cref="MeshModel.Create(RigidMesh)" />), drawn with depth while it is tracked;
+        ///     null for the simple shapes.
+        /// </summary>
+        public MeshModel Model;
+
         /// <summary>True for the SteamVR devices (headset, controllers, trackers, base stations).</summary>
         public readonly bool IsDevice => Kind >= MarkerKind.Headset;
     }

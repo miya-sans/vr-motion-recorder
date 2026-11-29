@@ -31,6 +31,9 @@ namespace VRMR.App.Viewport
 
         /// <summary>Base stations: field of view half-angles in degrees.</summary>
         public float FovL, FovR, FovT, FovB;
+
+        /// <summary>The device's SteamVR render model name, or null: the view then draws simple shapes.</summary>
+        public string RenderModel;
     }
 
     /// <summary>

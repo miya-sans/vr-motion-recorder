@@ -73,6 +73,13 @@ namespace VRMR.Render
         readonly char[] _text = new char[32];
         ViewCamera _cam;
         char[] _chars = new char[256];
+
+        /// <summary>One-node poses lent to the device models of a frame (reused, grown as needed).</summary>
+        Vec3[][] _devicePos = Array.Empty<Vec3[]>();
+
+        Quat[][] _deviceRot = Array.Empty<Quat[]>();
+        int _devicePoses;
+        SceneDraw _draw;
         int _count, _gridMajor = 4;
         float _gridStep = 0.5f;
 
@@ -90,6 +97,8 @@ namespace VRMR.Render
         {
             _cam = cam;
             _theme = theme;
+            _draw = draw;
+            _devicePoses = 0;
             var batch = draw.Batch;
             draw.Camera = cam;
             draw.Background = theme.Background;
@@ -118,7 +127,16 @@ namespace VRMR.Render
                 }
 
                 bool mesh = toggles.Mesh && a.MeshUsable;
-                if (mesh) draw.Meshes.Add(a);
+                if (mesh)
+                    draw.Meshes.Add(new MeshDraw
+                    {
+                        Model = a.Model,
+                        NodePos = a.NodePos,
+                        NodeRot = a.NodeRot,
+                        Scale = a.Scale,
+                        Hidden = a.HiddenParts,
+                        Face = a.Face
+                    });
                 if (!mesh || toggles.Skeleton) Skeleton(a, mesh);
             }
 
@@ -739,7 +757,46 @@ namespace VRMR.Render
             AddDot(p, -0.001f, 2.5f * Px, 0.012f, m.Color);
         }
 
-        /// <summary>Headset, controllers, trackers and base stations as simple solid models, each with a line down to the floor.</summary>
+        /// <summary>
+        ///     Queues a device's own model for the depth-tested mesh pass, posed by the marker; false when it has none to show
+        ///     (no model, or the device is not tracked and drawn dimmed instead).
+        /// </summary>
+        bool DeviceModel(in Marker m, float size)
+        {
+            var model = m.Model;
+            if (model == null || model.IsDisposed || model.NodeCount != 1 || m.Faded) return false;
+            if (_devicePoses == _devicePos.Length)
+            {
+                int grown = Math.Max(16, _devicePos.Length * 2);
+                Array.Resize(ref _devicePos, grown);
+                Array.Resize(ref _deviceRot, grown);
+                for (int i = _devicePoses; i < grown; i++)
+                {
+                    _devicePos[i] = new Vec3[1];
+                    _deviceRot[i] = new Quat[1];
+                }
+            }
+
+            var pos = _devicePos[_devicePoses];
+            var rot = _deviceRot[_devicePoses++];
+            pos[0] = m.Pose.pos;
+            rot[0] = m.Pose.rot;
+            _draw.Meshes.Add(new MeshDraw { Model = model, NodePos = pos, NodeRot = rot, Scale = size });
+            return true;
+        }
+
+        /// <summary>A device's own axes: X red, Y green, Z blue.</summary>
+        void DeviceAxes(Vec3 p, Vec3 r, Vec3 u, Vec3 f, float length)
+        {
+            AddLine(p, p + r * length, _theme.AxisX, 1.6f * Px);
+            AddLine(p, p + u * length, _theme.AxisY, 1.6f * Px);
+            AddLine(p, p + f * length, _theme.AxisZ, 1.6f * Px);
+        }
+
+        /// <summary>
+        ///     Headset, controllers, trackers and base stations: their own SteamVR model where one is given, else simple solid
+        ///     shapes; trackers and controllers with their axes, each device with a line down to the floor.
+        /// </summary>
         void AddDevice(in Marker m)
         {
             var bg = _theme.Background;
@@ -758,31 +815,41 @@ namespace VRMR.Render
                 AddLine(floor - Vec3.Forward * 0.04f, floor + Vec3.Forward * 0.04f, drop, Px);
             }
 
+            bool model = DeviceModel(m, m.Kind == MarkerKind.BaseStation ? 1f : sz);
             switch (m.Kind)
             {
                 case MarkerKind.Headset:
-                    AddBox(pose, new Vec3(0, 0, 0.035f), new Vec3(0.085f, 0.048f, 0.04f), col);
-                    AddBox(pose, new Vec3(0, 0, 0.077f), new Vec3(0.07f, 0.036f, 0.004f),
-                        Rgba.Mix(col, Rgba.Black, 0.55f)); // visor
+                    if (!model)
+                    {
+                        AddBox(pose, new Vec3(0, 0, 0.035f), new Vec3(0.085f, 0.048f, 0.04f), col);
+                        AddBox(pose, new Vec3(0, 0, 0.077f), new Vec3(0.07f, 0.036f, 0.004f),
+                            Rgba.Mix(col, Rgba.Black, 0.55f)); // visor
+                    }
+
                     AddLine(p + f * 0.08f, p + f * 0.3f, col.WithAlpha(110), 1.4f * Px); // view direction
                     break;
                 case MarkerKind.Controller:
-                    AddBox(pose, Vec3.Zero, new Vec3(0.028f, 0.018f, 0.03f) * sz, col); // head / ring
-                    AddBox(pose, new Vec3(0, -0.05f, -0.025f) * sz, new Vec3(0.017f, 0.04f, 0.018f) * sz,
-                        Rgba.Mix(col, Rgba.Black, 0.25f)); // grip
-                    AddLine(p + f * 0.03f * sz, p + f * 0.16f * sz, col.WithAlpha(140),
-                        1.4f * Px); // pointing direction
+                    if (!model)
+                    {
+                        AddBox(pose, Vec3.Zero, new Vec3(0.028f, 0.018f, 0.03f) * sz, col); // head / ring
+                        AddBox(pose, new Vec3(0, -0.05f, -0.025f) * sz, new Vec3(0.017f, 0.04f, 0.018f) * sz,
+                            Rgba.Mix(col, Rgba.Black, 0.25f)); // grip
+                    }
+
+                    DeviceAxes(p, r, u, f, 0.07f * sz);
                     break;
                 case MarkerKind.Tracker:
-                    AddBox(pose, Vec3.Zero, new Vec3(0.024f, 0.024f, 0.024f) * sz, col);
-                    AddLine(p, p + r * 0.06f * sz, _theme.AxisX, 1.6f * Px);
-                    AddLine(p, p + u * 0.06f * sz, _theme.AxisY, 1.6f * Px);
-                    AddLine(p, p + f * 0.06f * sz, _theme.AxisZ, 1.6f * Px);
+                    if (!model) AddBox(pose, Vec3.Zero, new Vec3(0.024f, 0.024f, 0.024f) * sz, col);
+                    DeviceAxes(p, r, u, f, 0.06f * sz);
                     break;
                 case MarkerKind.BaseStation:
-                    AddBox(pose, new Vec3(0, 0, -0.02f), new Vec3(0.04f, 0.04f, 0.035f), col);
-                    AddBox(pose, new Vec3(0, 0, 0.017f), new Vec3(0.033f, 0.033f, 0.003f),
-                        Rgba.Mix(col, Rgba.Black, 0.6f)); // front glass
+                    if (!model)
+                    {
+                        AddBox(pose, new Vec3(0, 0, -0.02f), new Vec3(0.04f, 0.04f, 0.035f), col);
+                        AddBox(pose, new Vec3(0, 0, 0.017f), new Vec3(0.033f, 0.033f, 0.003f),
+                            Rgba.Mix(col, Rgba.Black, 0.6f)); // front glass
+                    }
+
                     // the tracking field of view: rays along the edges of the frustum
                     float tl = FovTan(m.FovLeft, 75),
                         tr = FovTan(m.FovRight, 75),

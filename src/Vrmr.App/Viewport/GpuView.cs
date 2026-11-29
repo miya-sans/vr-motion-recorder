@@ -29,6 +29,7 @@ namespace VRMR.App.Viewport
 
         readonly List<MeshEntry> _meshes = new();
         IViewportTool _appTool;
+        DeviceModels _deviceModels;
         bool[] _hidden;
         MeshModel _hiddenFor;
         IReadOnlyList<string> _hiddenNames;
@@ -49,6 +50,18 @@ namespace VRMR.App.Viewport
 
         /// <summary>The host-owned mesh cache used by the preview.</summary>
         public AvatarMeshLoader Meshes { get; set; } = new(SkiaTextureDecoder.Decode);
+
+        /// <summary>The devices' own SteamVR models, or null for simple shapes only.</summary>
+        public DeviceModels DeviceModels
+        {
+            get => _deviceModels;
+            set
+            {
+                _deviceModels?.Loaded -= SceneChanged;
+                _deviceModels = value;
+                value?.Loaded += SceneChanged;
+            }
+        }
 
         public ViewScene Scene { get; } = new();
         public ViewOptions Options { get; } = new();
@@ -134,6 +147,7 @@ namespace VRMR.App.Viewport
                 {
                     Kind = KindOf(m.Kind), Pose = m.Pose, Color = TintColor(m.Tint, theme), Label = m.Label,
                     Faded = m.Faded, Size = m.Size, NoDropLine = m.NoDropLine,
+                    Model = m.Kind >= MarkerKind.Headset ? _deviceModels?.For(m.RenderModel) : null,
                     FovLeft = m.FovL, FovRight = m.FovR, FovTop = m.FovT, FovBottom = m.FovB
                 });
             if (s.PlayArea != null) f.PlayArea.AddRange(s.PlayArea);

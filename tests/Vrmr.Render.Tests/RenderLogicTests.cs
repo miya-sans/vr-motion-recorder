@@ -209,6 +209,35 @@ namespace VRMR.Render.Tests
             Assert.Null(MeshModel.Create((MannequinMesh)null));
         }
 
+        /// <summary>A cube of half size h around the origin: 8 corners, 12 triangles.</summary>
+        internal static RigidMesh Cube(float h)
+        {
+            var mesh = new RigidMesh { Name = "cube", Positions = new Vec3[8], Normals = new Vec3[8] };
+            for (int i = 0; i < 8; i++)
+            {
+                mesh.Positions[i] = new Vec3((i & 1) == 0 ? -h : h, (i & 2) == 0 ? -h : h, (i & 4) == 0 ? -h : h);
+                mesh.Normals[i] = mesh.Positions[i].Normalized;
+            }
+
+            mesh.Triangles = new[]
+            {
+                0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3
+            };
+            return mesh;
+        }
+
+        [Fact]
+        public void ADeviceModelPacksOntoOneBone()
+        {
+            var model = MeshModel.Create(Cube(0.02f));
+            Assert.Equal(1, model.NodeCount);
+            Assert.Equal(12, model.TriangleCount);
+            Assert.Equal(8, model.VertexCount);
+            Assert.Single(model.Parts);
+            Assert.Null(MeshModel.Create((RigidMesh)null));
+            Assert.Null(MeshModel.Create(new RigidMesh()));
+        }
+
         [Fact]
         public void AFrameIsEmptyAgainAfterClear()
         {

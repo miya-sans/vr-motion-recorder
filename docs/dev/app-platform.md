@@ -434,7 +434,11 @@ view.Submit(f);                                    // the frame now belongs to t
 
 #### `Marker` (struct)
 
-`Kind` (`MarkerKind`: `Axes`, `Camera`, `Point`, `Headset`, `Controller`, `Tracker`, `BaseStation`), `Pose`, `Color`, `Label` (may have two lines), `Faded` (last known pose of a device that is not tracked now), `Size` (model scale, 0 = 1), `NoDropLine`, and for base stations `FovLeft`, `FovRight`, `FovTop`, `FovBottom` (half angles in degrees, 0 = default).
+`Kind` (`MarkerKind`: `Axes`, `Camera`, `Point`, `Headset`, `Controller`, `Tracker`, `BaseStation`), `Pose`, `Color`, `Label` (may have two lines), `Faded` (last known pose of a device that is not tracked now), `Size` (model scale, 0 = 1), `NoDropLine`, for base stations `FovLeft`, `FovRight`, `FovTop`, `FovBottom` (half angles in degrees, 0 = default), and `Model`: the device's own mesh (`MeshModel.Create(RigidMesh)`, one bone), drawn with depth in the mesh pass at the marker's pose and size while the device is tracked. Without a model, or while faded, devices are simple shapes. Controllers and trackers show their axes either way.
+
+#### `RigidMesh`
+
+Plain data for a rigid model in a device's own frame (Unity axes, metres): `Positions`, `Normals`, `Uvs` (v up, as in OBJ), `Triangles`, an optional `Texture` (`TexturePixels`) and `Name`. The app's `DeviceModels` reads SteamVR render models into it: the name a device records (`{driver}name` for a driver's resources) is looked up in the SteamVR runtime and the registered external drivers, the OBJ is mirrored in Z as device poses are, and dark textures are lifted so black plastic reads against the dark view.
 
 #### `MeshModel`
 

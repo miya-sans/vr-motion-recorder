@@ -56,6 +56,7 @@ namespace VRMR.App.Viewport
                     scene.Markers.Add(new ViewMarker
                     {
                         Pose = new Pose(d.Pos, d.Rot), Faded = !d.Valid, Size = 1,
+                        RenderModel = d.RenderModel,
                         Tint = d.Class == 1
                             ? MarkerTint.Head
                             : d.Class == 2

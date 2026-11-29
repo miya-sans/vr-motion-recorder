@@ -163,5 +163,36 @@ namespace VRMR.Render.Tests
             Assert.True(Drawn(view.Render(RestPose(profile, null), Width, Height), view.Theme.Background).count >
                         skeleton.count + 1000);
         }
+
+        [Fact]
+        public void ATrackedDeviceIsDrawnWithItsOwnModel()
+        {
+            using var view = Open();
+            if (view == null) Assert.Skip("No OpenGL ES 3 (ANGLE) on this machine.");
+            using var cube = MeshModel.Create(RenderLogicTests.Cube(0.05f));
+            view.Theme = Bare();
+            view.Camera.Target = new Vec3(0, 1, 0);
+            view.Camera.Distance = 1.5f;
+            var frame = new ViewFrame();
+            frame.Markers.Add(new Marker
+            {
+                Kind = MarkerKind.Tracker,
+                Pose = new Pose(new Vec3(0, 1, 0), Quat.Identity),
+                Color = new Rgba(240, 180, 60),
+                Model = cube,
+                NoDropLine = true
+            });
+            int shown = Drawn(view.Render(frame, Width, Height), view.Theme.Background).count;
+            Assert.Equal(12, view.Triangles);
+            // a 10 cm cube 1.5 m away is about 29 pixels across
+            Assert.True(shown > 600, "the model covers " + shown + " pixels");
+
+            // a device out of tracking is drawn dimmed as the simple shape
+            var faded = frame.Markers[0];
+            faded.Faded = true;
+            frame.Markers[0] = faded;
+            view.Render(frame, Width, Height);
+            Assert.Equal(0, view.Triangles);
+        }
     }
 }

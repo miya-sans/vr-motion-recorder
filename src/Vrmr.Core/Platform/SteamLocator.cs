@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace VRMR
@@ -142,6 +143,12 @@ namespace VRMR
                 if (Directory.Exists(dir))
                     return dir;
             return SteamLocator.AppDir(machine, SteamLocator.SteamVRAppId);
+        }
+
+        /// <summary>Driver folders registered with OpenVR outside the runtime (their resources hold render models too).</summary>
+        public static IReadOnlyList<string> ExternalDrivers(IMachine machine)
+        {
+            return PathList(machine, "external_drivers").Where(Directory.Exists).ToList();
         }
 
         /// <summary>openvr_api.dll of the installed runtime, or null.</summary>

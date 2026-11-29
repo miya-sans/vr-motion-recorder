@@ -13,8 +13,8 @@ namespace VRMR.Render.Gl
         /// <summary>Every 2D shape of the frame; the first <see cref="UnderMeshVertices" /> vertices are drawn before the meshes.</summary>
         public readonly VectorBatch Batch = new();
 
-        /// <summary>The actors whose mesh is drawn.</summary>
-        public readonly List<ActorView> Meshes = new();
+        /// <summary>The meshes drawn with depth: avatars and device models.</summary>
+        public readonly List<MeshDraw> Meshes = new();
 
         public Rgba Background, Untextured;
         public ViewCamera Camera;
@@ -24,6 +24,20 @@ namespace VRMR.Render.Gl
         public float Scale = 1f;
 
         public int UnderMeshVertices;
+    }
+
+    /// <summary>A mesh to draw and the pose of the nodes its bones follow.</summary>
+    struct MeshDraw
+    {
+        public FaceWeights Face;
+
+        /// <summary>Per part of the model, true hides it; null shows all.</summary>
+        public bool[] Hidden;
+
+        public MeshModel Model;
+        public Vec3[] NodePos;
+        public Quat[] NodeRot;
+        public float Scale;
     }
 
     /// <summary>
@@ -224,23 +238,23 @@ namespace VRMR.Render.Gl
             var plain = scene.Untextured;
             gl.Uniform3(_uColor, plain.R / 255f, plain.G / 255f, plain.B / 255f);
 
-            foreach (var actor in scene.Meshes)
+            foreach (var draw in scene.Meshes)
             {
-                var model = actor.Model;
+                var model = draw.Model;
                 var gpu = GpuFor(model);
-                UploadBones(model, gpu, actor);
+                UploadBones(model, gpu, draw);
                 gl.ActiveTexture(TextureUnit.Texture2);
                 gl.BindTexture(TextureTarget.Texture2D, gpu.MorphTexture);
                 gl.ActiveTexture(TextureUnit.Texture0);
-                gl.Uniform1(_uScale, actor.Scale);
+                gl.Uniform1(_uScale, draw.Scale);
                 gl.BindVertexArray(gpu.Vao);
                 int mode = -1, shapes = -1;
                 uint bound = uint.MaxValue;
-                bool[] hidden = actor.HiddenParts;
+                bool[] hidden = draw.Hidden;
                 for (int part = 0; part < model.PartFirstSub.Length; part++)
                 {
                     if (hidden != null && part < hidden.Length && hidden[part]) continue;
-                    int active = ActiveShapes(model.PartMorphs[part], actor.Face);
+                    int active = ActiveShapes(model.PartMorphs[part], draw.Face);
                     if (active > 0)
                     {
                         fixed (int* b = _morphBase) gl.Uniform1(_uMorphBase, (uint)active, b);
@@ -284,14 +298,14 @@ namespace VRMR.Render.Gl
         ///     One 3x4 matrix per bone of the model's palette: the bone's rotation and position now, relative to its bind
         ///     pose, with the avatar scale folded into the translation. The same numbers <see cref="SkinnedAvatar.Skin" /> uses.
         /// </summary>
-        void UploadBones(MeshModel model, GpuMesh gpu, ActorView actor)
+        void UploadBones(MeshModel model, GpuMesh gpu, in MeshDraw draw)
         {
             int n = model.BoneNodes.Length;
             if (n == 0) return;
             if (_bones.Length < n * 12) _bones = new float[n * 12];
-            float scale = actor.Scale;
-            var nodePos = actor.NodePos;
-            var nodeRot = actor.NodeRot;
+            float scale = draw.Scale;
+            var nodePos = draw.NodePos;
+            var nodeRot = draw.NodeRot;
             for (int i = 0; i < n; i++)
             {
                 int node = model.BoneNodes[i];
@@ -331,6 +345,7 @@ namespace VRMR.Render.Gl
         int ActiveShapes(MorphRow[] rows, FaceWeights face)
         {
             int n = 0;
+            if (face == null) return 0;
             for (int i = 0; i < rows.Length; i++)
             {
                 float w = face.Resolve(rows[i].Channel);
