@@ -63,7 +63,7 @@ The **Guides** chip under the 3D view opens a list of guides drawn over the avat
 
 The **L foot** and **R foot** lanes on the timeline show the same contacts for the whole take, in amber where the foot slid 2 cm or more.
 
-The axis gizmo in the top-right corner turns with the camera. Hovering it names the view a click picks. Click an axis to look from that side (+Z is the front of the avatar); click it again for the opposite side. Click the gizmo between the axes, or drag in the view, to go back to the perspective view. The camera always follows the avatar: panning moves the view beside it, and **F** or a double-click centres it again.
+The axis gizmo in the top-right corner turns with the camera; **Axis gizmo** in the Guides list hides it. Hovering it names the view a click picks. Click an axis to look from that side (+Z is the front of the avatar); click it again for the opposite side. Click the gizmo between the axes, or drag in the view, to go back to the perspective view. The camera always follows the avatar: panning moves the view beside it, and **F** or a double-click centres it again.
 
 ## Adjust a recorded take
 

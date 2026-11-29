@@ -42,6 +42,8 @@
                         ToolTip.Tip="The hips' path on the floor: 2 s back, and 2 s ahead in a take, with footprints at each contact" />
               <CheckBox Content="View info" IsChecked="{Binding ShowViewInfo}"
                         ToolTip.Tip="The view's name, the frame and playback rate, the avatar's position, facing and speed, and the grid spacing" />
+              <CheckBox Content="Axis gizmo" IsChecked="{Binding ShowAxisGizmo}"
+                        ToolTip.Tip="The X, Y, Z gizmo in the top-right corner: click an axis to look from that side" />
             </StackPanel>
           </Flyout>
         </c:MenuChip.Flyout>

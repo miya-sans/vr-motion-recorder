@@ -62,6 +62,7 @@ namespace VRMR.App.ViewModels
         /// <summary>The view shows the calibration pose of the segment at the playhead instead of the solved pose.</summary>
         [ObservableProperty] bool _showCalibrationPose;
 
+        [ObservableProperty] bool _showAxisGizmo;
         [ObservableProperty] bool _showBalance;
         [ObservableProperty] bool _showContacts;
         [ObservableProperty] bool _showDevices;
@@ -108,6 +109,7 @@ namespace VRMR.App.ViewModels
             _showFacing = s.ShowFacing;
             _showPath = s.ShowMotionPath;
             _showViewInfo = s.ShowViewInfo;
+            _showAxisGizmo = s.ShowAxisGizmo;
 
             _session.TakeChanged += OnTakeChanged;
             host.TakePresenter.ContactsReady += () => _host.Ui.Post(Present);
@@ -191,7 +193,7 @@ namespace VRMR.App.ViewModels
         public bool GizmoTurns => PlacementTool.Turn;
 
         /// <summary>True when any guide is on (the Guides chip shows as on).</summary>
-        public bool AnyGuide => ShowContacts || ShowBalance || ShowFacing || ShowPath || ShowViewInfo;
+        public bool AnyGuide => ShowContacts || ShowBalance || ShowFacing || ShowPath || ShowViewInfo || ShowAxisGizmo;
 
         public IDisposable BeginGesture()
         {
@@ -257,6 +259,7 @@ namespace VRMR.App.ViewModels
             o.Facing = ShowFacing;
             o.Path = ShowPath;
             o.Info = ShowViewInfo;
+            o.AxisGizmo = ShowAxisGizmo;
             o.Recording = _host.Recording.IsRecording;
             _view.SceneChanged();
         }
@@ -317,6 +320,11 @@ namespace VRMR.App.ViewModels
         partial void OnShowViewInfoChanged(bool value)
         {
             SaveGuide(nameof(Settings.ShowViewInfo), s => s.ShowViewInfo = value);
+        }
+
+        partial void OnShowAxisGizmoChanged(bool value)
+        {
+            SaveGuide(nameof(Settings.ShowAxisGizmo), s => s.ShowAxisGizmo = value);
         }
 
         /// <summary>Saves a guide's toggle and shows the frame again: the presenters work the guides out.</summary>

@@ -109,6 +109,7 @@ namespace VRMR.App.Viewport
             ShowFacing = o.Facing && !o.Recording;
             ShowPath = o.Path && !o.Recording;
             ShowInfo = o.Info && !o.Recording;
+            ShowAxisGizmo = o.AxisGizmo;
 
             var f = RentFrame();
             var p = s.Profile;

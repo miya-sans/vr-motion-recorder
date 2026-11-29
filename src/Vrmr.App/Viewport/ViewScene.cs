@@ -138,6 +138,9 @@ namespace VRMR.App.Viewport
         /// <summary>The guides: foot contact, balance area, facing, motion path and the view info.</summary>
         public bool Contacts, Balance, Facing, Path, Info;
 
+        /// <summary>The axis gizmo in the corner.</summary>
+        public bool AxisGizmo = true;
+
         /// <summary>True when any guide that needs the avatar's pose is on.</summary>
         public bool AnyGuide => Contacts || Balance || Facing || Path || Info;
 

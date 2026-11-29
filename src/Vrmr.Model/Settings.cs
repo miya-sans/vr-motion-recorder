@@ -103,6 +103,9 @@ namespace VRMR
         /// <summary>The recordings location relative to the project, or an absolute path.</summary>
         public string RecordingsPath = "Recordings";
 
+        /// <summary>3D view: the axis gizmo in the top-right corner, which picks the side the camera looks from.</summary>
+        public bool ShowAxisGizmo = true;
+
         /// <summary>3D view guides: the outline of the planted feet, tinted by whether the centre of mass is over it.</summary>
         public bool ShowBalance;
 
@@ -295,6 +298,7 @@ namespace VRMR
             ShowFacing = d.GetBool("showFacing", ShowFacing);
             ShowMotionPath = d.GetBool("showMotionPath", ShowMotionPath);
             ShowViewInfo = d.GetBool("showViewInfo", ShowViewInfo);
+            ShowAxisGizmo = d.GetBool("showAxisGizmo", ShowAxisGizmo);
             LastScene = d.GetStr("lastScene", LastScene);
         }
 
@@ -391,6 +395,7 @@ namespace VRMR
             d["showFacing"] = ShowFacing;
             d["showMotionPath"] = ShowMotionPath;
             d["showViewInfo"] = ShowViewInfo;
+            d["showAxisGizmo"] = ShowAxisGizmo;
             d["lastScene"] = LastScene;
             return d;
         }
