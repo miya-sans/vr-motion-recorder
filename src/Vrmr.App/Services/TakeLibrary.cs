@@ -215,10 +215,11 @@ namespace VRMR.App.Services
             return words.All(w => p.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>Moves a take to the Recycle Bin.</summary>
+        /// <summary>Moves a take and its sound file to the Recycle Bin.</summary>
         public void Delete(string path)
         {
             FileActions.Recycle(path);
+            FileActions.Recycle(TakeAudio.PathFor(path));
             Refresh();
         }
 

@@ -62,6 +62,86 @@ namespace VRMR.App.Tests
             return tl.TranslatePoint(new Point(x, y), s.Window).Value;
         }
 
+        [Fact]
+        public async Task ClicksKeepTheSelectionZoomKeysFitItAndADoubleClickOpensAPart()
+        {
+            await HeadlessUi.RunAsync(async () =>
+            {
+                using var s = await OpenTake();
+                var m = s.Window.TimelineView.Model;
+                s.Window.MouseDown(OnTimeline(s, 1), MouseButton.Left);
+                s.Window.MouseMove(OnTimeline(s, 1.5));
+                s.Window.MouseMove(OnTimeline(s, 2));
+                s.Window.MouseUp(OnTimeline(s, 2), MouseButton.Left);
+                Assert.Equal(1, m.SelectionStart, 1);
+                Assert.Equal(2, m.SelectionEnd, 1);
+
+                // a click in the lanes and one on the ruler move the playhead and keep the selection
+                s.Window.MouseDown(OnTimeline(s, 3), MouseButton.Left);
+                s.Window.MouseUp(OnTimeline(s, 3), MouseButton.Left);
+                Assert.Equal(3, s.Host.Clock.Playhead, 1);
+                s.Window.MouseDown(OnTimeline(s, 0.5, 10), MouseButton.Left);
+                s.Window.MouseUp(OnTimeline(s, 0.5, 10), MouseButton.Left);
+                Assert.Equal(0.5, s.Host.Clock.Playhead, 1);
+                Assert.True(m.HasSelection);
+                Assert.Equal(1, m.SelectionStart, 1);
+
+                s.Window.KeyPress(Key.Z, RawInputModifiers.None, PhysicalKey.None, null);
+                Assert.InRange(m.ViewStart, 0.9, 1);
+                Assert.InRange(m.ViewEnd, 2, 2.1);
+                s.Window.KeyPress(Key.Z, RawInputModifiers.Shift, PhysicalKey.None, null);
+                Assert.Equal(0, m.ViewStart);
+                Assert.Equal(m.Duration, m.ViewEnd);
+                s.Window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+                Assert.False(m.HasSelection);
+
+                // a double-click on the Parts lane opens that part for editing
+                Assert.True(s.Host.Parts.SplitAt(2));
+                string second = s.Host.Session.Take.Parts[1].Id;
+                var onPart = OnTimeline(s, 3, 22 + 6 + 4 * 14 + 14 + 7);
+                s.Window.MouseDown(onPart, MouseButton.Left);
+                s.Window.MouseUp(onPart, MouseButton.Left);
+                s.Window.MouseDown(onPart, MouseButton.Left);
+                s.Window.MouseUp(onPart, MouseButton.Left);
+                Assert.True(await HeadlessUi.WaitForAsync(() => s.Host.Session.Take?.PartId == second, 10000),
+                    "the double-clicked part did not open");
+            });
+        }
+
+        [Fact]
+        public async Task TakeWithSoundShowsItsWaveformAndSoundTimingKeepsTheSolve()
+        {
+            await HeadlessUi.RunAsync(async () =>
+            {
+                using var s = await OpenTake(beforeOpen: s =>
+                {
+                    // 4 s of silence with a tone from 1 to 2 s
+                    using var w = new WavWriter(TakeAudio.PathFor(s.Shell.Library.Items[0].Path), 8000, 2);
+                    float[] second = new float[2 * 8000];
+                    w.Write(second);
+                    Array.Fill(second, 0.5f);
+                    w.Write(second);
+                    w.WriteSilence(2 * 8000);
+                });
+                Assert.True(s.Shell.Takes.HasAudio);
+                Assert.True(s.Shell.Takes.Inspector.HasAudio);
+                var timeline = s.Window.TimelineView.Model;
+                Assert.True(await HeadlessUi.WaitForAsync(() => timeline.Data?.AudioPeaks != null));
+                float[] peaks = timeline.Data.AudioPeaks;
+                Assert.Equal(0f, peaks[(int)(0.5 / timeline.Data.AudioStep)]);
+                Assert.Equal(0.5f, peaks[(int)(1.5 / timeline.Data.AudioStep)], 3);
+                Assert.NotNull(HeadlessUi.Capture(s.Window, "05-take-sound"));
+
+                var clip = s.Host.Session.Clip;
+                s.Shell.Takes.Inspector.AudioOffset = 0.1;
+                await WaitSolved(s);
+                Assert.Equal(0.1, s.Host.Session.Take.Edits.AudioOffset);
+                Assert.Same(clip, s.Host.Session.Clip);
+                s.Host.Session.Undo();
+                Assert.Equal(0, s.Shell.Takes.Inspector.AudioOffset);
+            });
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -920,6 +1000,8 @@ namespace VRMR.App.Tests
                         s.Shell.Library.Items[0].Info.Name == "A better name"),
                     "the saved name did not reach the library");
                 Assert.Equal("A better name", RecordingIO.ReadSummary(s.Shell.Library.Items[0].Path).Name);
+                Assert.Equal("A better name.vrmr", System.IO.Path.GetFileName(s.Shell.Library.Items[0].Path));
+                Assert.Equal(s.Shell.Library.Items[0].Path, s.Host.Session.Take.FilePath);
             });
         }
 

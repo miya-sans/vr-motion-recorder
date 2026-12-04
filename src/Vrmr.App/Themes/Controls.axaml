@@ -117,6 +117,12 @@
     <Style Selector="^.accent:pointerover /template/ Border#PART_Root">
       <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
     </Style>
+    <!-- small icon buttons in a header row -->
+    <Style Selector="^.compact">
+      <Setter Property="MinHeight" Value="{DynamicResource CompactControlHeight}" />
+      <Setter Property="MinWidth" Value="{DynamicResource CompactControlHeight}" />
+      <Setter Property="Padding" Value="{DynamicResource Pad1}" />
+    </Style>
     <!-- the record button: the largest control in the window -->
     <Style Selector="^.record">
       <Setter Property="Background" Value="{DynamicResource RecordSoftBrush}" />
@@ -188,6 +194,13 @@
       <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
       <Setter Property="Padding" Value="{DynamicResource PadControl}" />
+    </Style>
+    <!-- sound on or off: a speaker, struck through when off -->
+    <Style Selector="^.sound">
+      <Setter Property="Icon" Value="{DynamicResource Icon.SpeakerOff}" />
+    </Style>
+    <Style Selector="^.sound:checked">
+      <Setter Property="Icon" Value="{DynamicResource Icon.Speaker}" />
     </Style>
   </ControlTheme>
 

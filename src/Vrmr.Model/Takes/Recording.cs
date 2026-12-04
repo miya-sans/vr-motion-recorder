@@ -484,6 +484,9 @@ namespace VRMR
         /// </summary>
         public const double UseVrcTimeline = -3;
 
+        /// <summary>Seconds added to the times of the take's sound (<see cref="TakeAudio" />): positive plays it later.</summary>
+        public double AudioOffset;
+
         public string BodySource = "auto"; // auto | humr | ik
 
         // after-the-fact recalibration (IK solve): null = use the global calibration defaults
@@ -645,6 +648,7 @@ namespace VRMR
                 ["trimIn"] = TrimIn, ["trimOut"] = TrimOut,
                 ["cuts"] = Cuts.Select(c => (object)new List<object> { c[0], c[1] }).ToList(),
                 ["faceOffset"] = FaceOffset, ["originTime"] = OriginTime,
+                ["audioOffset"] = AudioOffset,
                 ["originYaw"] = (double)OriginYawOffset, ["originX"] = (double)OriginOffsetX,
                 ["originZ"] = (double)OriginOffsetZ,
                 ["placePos"] = Json.V3(PlacePos), ["placeRot"] = Json.Q(PlaceRot),
@@ -670,6 +674,7 @@ namespace VRMR
                 if (c is List<object> l && l.Count == 2)
                     e.Cuts.Add(new[] { (double)l[0], (double)l[1] });
             e.FaceOffset = d.GetNum("faceOffset");
+            e.AudioOffset = d.GetNum("audioOffset");
             e.OriginTime = d.GetNum("originTime");
             e.OriginYawOffset = d.GetF("originYaw");
             e.OriginOffsetX = d.GetF("originX");
@@ -751,6 +756,12 @@ namespace VRMR
             return Guid.NewGuid().ToString("N").Substring(0, 12);
         }
 
+        /// <summary>The name a made part gets: its take's name, then "Part" and its number.</summary>
+        public static string NameFor(string take, int number)
+        {
+            return $"{take} Part {number}";
+        }
+
         public Dictionary<string, object> ToJson()
         {
             return new Dictionary<string, object>
@@ -784,7 +795,7 @@ namespace VRMR
                 var e = edits.Clone();
                 e.TrimIn = i == 0 ? 0 : cuts[i - 1];
                 e.TrimOut = i == cuts.Count ? -1 : cuts[i];
-                parts.Add(new TakePart { Id = NewId(), Name = $"{name} {i + 1}", Edits = e });
+                parts.Add(new TakePart { Id = NewId(), Name = NameFor(name, i + 1), Edits = e });
             }
 
             return parts;

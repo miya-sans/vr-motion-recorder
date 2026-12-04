@@ -121,6 +121,9 @@ namespace VRMR.App.Services
             _ui = ui;
             _hotkey = hotkey;
             if (!_live.CaptureOn) return;
+            _recorder.AudioFailed += problem => _ui.Post(() =>
+                _status.Notify("Sound is not recorded: " + problem.TrimEnd('.') +
+                               ". Pick another sound next to the record button.", StatusKind.Warning));
             _recorder.RecordTriggerToggled += () => _ui.Post(ToggleImmediate);
             _recorder.HumrTakeStarted += t => _ui.Post(() =>
             {

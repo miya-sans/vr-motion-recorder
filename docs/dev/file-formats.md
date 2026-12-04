@@ -7,6 +7,7 @@ What the app reads and writes, where each file lives, and what is inside. The co
 | File                            | Where                                  | What                                                  | Personal data inside                                                                                                       |
 | ------------------------------- | -------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `*.vrmr`                        | Project's `Recordings` subfolder by default | A take: raw inputs and a small edit list.             | Your motion and face, avatar id and name, world name and id, VRChat display name, device serial numbers, User Real Height. |
+| `*.wav`                         | Next to its take                       | The sound recorded with a take (optional).            | Whatever played: music, and voices when a whole output device is recorded.                                                 |
 | `*.vrmscene`                    | `Documents\VR Motion Recorder\Scenes`  | A scene: an arrangement of takes.                     | Paths to takes, avatar names.                                                                                              |
 | `Avatars\<Name>\`               | `Documents\VR Motion Recorder\Avatars` | An avatar library entry.                              | Files of an avatar you own.                                                                                                |
 | `settings.json`                 | `%APPDATA%\VRMotionRecorder`           | App settings.                                         | Folder paths, avatar ids.                                                                                                  |
@@ -31,7 +32,7 @@ New desktop projects default to `Documents\VR Motion Recorder`, with `Recordings
 
 Defined in `src/Vrmr.Model/Takes/RecordingIO.cs` and `Recording.cs`.
 
-A take stores **raw inputs only**. Edits are a small list inside its metadata, and the body is solved again from the raw data whenever something changes.
+A take stores **raw inputs only**. Edits are a small list inside its metadata, and the body is solved again from the raw data whenever something changes. A new take's file is named after the time it started. When the take is renamed, its file and sound file take the name at the next save (`src/Vrmr.Model/Takes/TakeFiles.cs`): characters a Windows file name cannot hold become `_`, and a name already taken gets " (2)" and so on.
 
 ```
 "VRMR"  u16 version (2)  u16 flags (0)
@@ -109,6 +110,7 @@ Everything you change about a take, and nothing else:
 | `fingerSource`                                  | `auto`, `steamvr`, `gestures` or `none`.                                                                                                           |
 | `locomotion`, `jumps`                           | Include VRChat's locomotion, and VRChat's jumps.                                                                                                   |
 | `faceOffset`                                    | Seconds added to the face parameters' time.                                                                                                        |
+| `audioOffset`                                   | Seconds added to the time of the take's sound. The solve does not read it.                                                                         |
 | `targetAvatar`                                  | The library entry the take is solved onto (empty: the avatar it was recorded with).                                                                |
 
 ### `META.parts`
@@ -116,6 +118,14 @@ Everything you change about a take, and nothing else:
 The take's parts, in time order: one object per part with `id`, `name`, `notes` and `edits` (an edit list as above, with the part's range in `trimIn` and `trimOut`). A part shares the take's recorded data; the take's own `edits` do not change when a part is edited.
 
 `vrmr info <take.vrmr>` prints what a take contains.
+
+### Sound: `.wav`
+
+Defined in `src/Vrmr.Model/Takes/TakeAudio.cs` and written by `src/Vrmr.Capture/Audio/AudioRecording.cs`. The sound recorded with a take sits next to it with the same name: 16-bit PCM, stereo, at the rate of the output device (48 kHz when one program is recorded), about 11 MB a minute at 48 kHz.
+
+- The first sample is at take time 0. Each captured packet is placed by its time stamp on the take's clock: silence fills stretches where nothing played, and frames are added or dropped when the sound card's clock drifts more than 30 ms from it.
+- The header's sizes are brought up to date every half second. A file cut short by a crash reads to its last complete update, and a file whose data size is 0 reads to its end.
+- A take where nothing played gets no file. Deleting a take from the library moves its sound to the Recycle Bin with it.
 
 ## Scene: `.vrmscene`
 

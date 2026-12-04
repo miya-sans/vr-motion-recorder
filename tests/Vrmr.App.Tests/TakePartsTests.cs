@@ -78,7 +78,7 @@ namespace VRMR.App.Tests
                 Assert.True(await s.WhenSolvedWith(ui));
                 await SplitAsync(ui, host);
 
-                Assert.Equal(new[] { "Session 1", "Session 2" }, s.Take.Parts.Select(p => p.Name).ToArray());
+                Assert.Equal(new[] { "Session Part 1", "Session Part 2" }, s.Take.Parts.Select(p => p.Name).ToArray());
                 Assert.InRange(s.Take.Parts[0].Start, 3, 5);
                 Assert.InRange(s.Take.Parts[1].End(s.Take.Duration), 60, 62);
                 Assert.Equal(0, s.Take.Edits.TrimIn); // the whole take is as it was
@@ -115,7 +115,7 @@ namespace VRMR.App.Tests
                 double start = s.Take.Parts[1].Start;
                 Assert.True(await s.OpenAsync(path, false, id)); // saves the split first
                 Assert.Equal(id, s.Take.PartId);
-                Assert.Equal("Session 2", s.Take.Name);
+                Assert.Equal("Session Part 2", s.Take.Name);
                 Assert.Equal(start, s.Take.Edits.TrimIn, 6);
                 Assert.True(s.IsOpen(path, id));
                 Assert.False(s.IsOpen(path));
@@ -137,6 +137,41 @@ namespace VRMR.App.Tests
                 Assert.Single(library.Items);
                 library.TogglePartsCommand.Execute(library.Items[0]);
                 Assert.Equal(3, library.Items.Count);
+            }
+        }
+
+        [Fact]
+        public async Task DoubleClickedPartOpensAndStartAndEndThenTrimOnlyIt()
+        {
+            var (data, ui, host) = Start();
+            using (data)
+            using (host)
+            {
+                var s = host.Session;
+                string path = SaveSession(data.TakesDir);
+                Assert.True(await s.OpenAsync(path));
+                Assert.True(host.Parts.SplitAt(30));
+                var timeline = new TimelineViewModel(s, host.Clock, ui, host.Parts);
+                string first = s.Take.Parts[0].Id, second = s.Take.Parts[1].Id;
+                timeline.EditPart(second);
+                Assert.True(await ui.WaitForAsync(() => s.Take?.PartId == second), "the part did not open");
+
+                host.Clock.Seek(35, s.Take.Duration);
+                timeline.SetIn();
+                Assert.Equal(35, s.Take.Edits.TrimIn, 6);
+                host.Clock.Seek(20, s.Take.Duration);
+                timeline.SetIn(); // never into the part before it
+                Assert.Equal(30, s.Take.Edits.TrimIn, 6);
+                host.Clock.Seek(50, s.Take.Duration);
+                timeline.SetOut();
+                Assert.Equal(50, s.Take.Edits.TrimOut, 6);
+                var before = s.Take.Parts.Single(p => p.Id == first);
+                Assert.Equal(0, before.Start, 6);
+                Assert.Equal(30, before.End(s.Take.Duration), 6);
+
+                timeline.EditPart(first);
+                Assert.True(await ui.WaitForAsync(() => s.Take?.PartId == first), "the other part did not open");
+                Assert.Equal(50, s.Take.Parts.Single(p => p.Id == second).End(s.Take.Duration), 6);
             }
         }
 
@@ -268,12 +303,17 @@ namespace VRMR.App.Tests
                 Assert.True(parts.NewPart(5)); // before its start: two parts, the take takes in both
                 Assert.Equal(new[] { (0.0, 10.0), (10.0, end) }, Ranges());
                 Assert.Equal(0, s.Take.Edits.TrimIn, 6);
-                Assert.Equal(new[] { "Session 1", "Session 2" }, s.Take.Parts.Select(p => p.Name).ToArray());
+                Assert.Equal(new[] { "Session Part 1", "Session Part 2" }, s.Take.Parts.Select(p => p.Name).ToArray());
 
                 Assert.True(parts.SplitAt(30));
-                Assert.True(parts.SetEdge(12, true)); // the part under the playhead starts later
-                Assert.True(parts.SetEdge(11, true)); // in a gap: the next part starts earlier
-                Assert.True(parts.SetEdge(25, false));
+                // Start and End of the whole take trim the take and keep its parts
+                Assert.True(parts.SetEdge(12, true));
+                Assert.Equal(12, s.Take.Edits.TrimIn, 6);
+                Assert.Equal(new[] { (0.0, 10.0), (10.0, 30.0), (30.0, end) }, Ranges());
+                s.Undo();
+                Assert.Equal(0, s.Take.Edits.TrimIn, 6);
+                Assert.True(parts.MoveEdge(s.Take.Parts[1].Id, true, 11));
+                Assert.True(parts.MoveEdge(s.Take.Parts[1].Id, false, 25));
                 Assert.Equal(new[] { (0.0, 10.0), (11.0, 25.0), (30.0, end) }, Ranges());
                 Assert.False(parts.NewPart(20)); // inside a part
                 Assert.True(parts.NewPart(27)); // fills 25..30
@@ -295,9 +335,13 @@ namespace VRMR.App.Tests
                 var rows = library.Items.Where(i => i.IsPart).ToList();
                 Assert.Equal(picked, rows.Single(i => i.IsSelectedPart).PartId);
                 Assert.Equal(under, rows.Single(i => i.IsPlayheadPart).PartId);
-                Assert.True(parts.SetEdge(27, false)); // the selected part, not the one under the playhead
-                Assert.Equal(11, s.Take.Parts[0].End(end), 6); // and only up to its neighbour
-                Assert.True(parts.SetEdge(5, false)); // the selected part ends here, wherever the playhead is
+                Assert.True(parts.SetEdge(27, false)); // a selected part is not trimmed until it is opened
+                Assert.Equal(10, s.Take.Parts[0].End(end), 6);
+                Assert.Equal(27, s.Take.Edits.TrimOut, 6);
+                s.Undo();
+                Assert.True(parts.MoveEdge(picked, false, 27)); // only up to its neighbour
+                Assert.Equal(11, s.Take.Parts[0].End(end), 6);
+                Assert.True(parts.MoveEdge(picked, false, 5));
                 Assert.Equal(5, s.Take.Parts[0].End(end), 6);
                 Assert.Equal(5, timeline.SelectionEnd, 6); // the selection follows the part
                 timeline.ClearSelection();
@@ -356,20 +400,23 @@ namespace VRMR.App.Tests
                 var row = library.Items[2];
                 library.RenameCommand.Execute(row);
                 Assert.True(row.IsRenaming);
-                Assert.Equal("Session 2", row.EditName);
+                Assert.Equal("Session Part 2", row.EditName);
                 row.EditName = "  Second dance ";
                 await library.CommitRenameAsync(row);
                 Assert.False(row.IsRenaming);
                 Assert.Equal("Second dance", s.Take.Parts[1].Name);
                 Assert.Equal("Second dance", library.Items[2].Name);
                 s.Undo();
-                Assert.Equal("Session 2", s.Take.Parts[1].Name);
+                Assert.Equal("Session Part 2", s.Take.Parts[1].Name);
                 s.Redo();
 
                 library.RenameCommand.Execute(library.Items[0]);
                 library.Items[0].EditName = "Evening";
                 await library.CommitRenameAsync(library.Items[0]);
                 Assert.Equal("Evening", s.Take.Name);
+                Assert.False(s.Dirty); // saved, and its file follows the name
+                Assert.Equal("Evening.vrmr", Path.GetFileName(s.Take.FilePath));
+                path = s.Take.FilePath;
 
                 // a take that is not open: its file
                 Assert.True(await s.SaveAsync());
@@ -399,7 +446,7 @@ namespace VRMR.App.Tests
                 string id = await parts.NewPartFromAsync(10, 20);
                 Assert.Equal(new[] { (0.0, 10.0), (10.0, 20.0), (20.0, end) }, Ranges());
                 Assert.Equal(id, s.Take.Parts[1].Id);
-                Assert.Equal(new[] { "Session 1", "Session 2", "Session 3" }, s.Take.Parts.Select(p => p.Name).ToArray());
+                Assert.Equal(new[] { "Session Part 1", "Session Part 2", "Session Part 3" }, s.Take.Parts.Select(p => p.Name).ToArray());
 
                 // over two parts: the one before ends, the one after starts later
                 await parts.NewPartFromAsync(15, 30);
@@ -512,18 +559,18 @@ namespace VRMR.App.Tests
                 export.PartsChoice = 2;
                 var all = await Run();
                 Assert.True(all.Exported, all.Message);
-                Assert.Equal(new[] { "Session 1_notes.txt", "Session 2_notes.txt" },
+                Assert.Equal(new[] { "Session Part 1_notes.txt", "Session Part 2_notes.txt" },
                     all.Files.Select(Path.GetFileName).OrderBy(n => n).ToArray());
 
                 export.PartsChoice = 1;
                 host.Clock.Seek(40, s.Take.Duration);
                 var one = await Run();
                 Assert.True(one.Exported, one.Message);
-                Assert.Equal("Session 2_notes.txt", Path.GetFileName(one.Files.Single()));
+                Assert.Equal("Session Part 2_notes.txt", Path.GetFileName(one.Files.Single()));
 
                 host.Clock.Seek(0.1, s.Take.Duration);
                 host.Parts.Select(null);
-                Assert.True(host.Parts.SetEdge(2, true)); // the first part starts at 2 s: nothing at 0.5 s
+                Assert.True(host.Parts.MoveEdge(s.Take.Parts[0].Id, true, 2)); // the first part starts at 2 s: nothing at 0.5 s
                 host.Clock.Seek(0.5, s.Take.Duration);
                 var none = await Run();
                 Assert.False(none.Exported);

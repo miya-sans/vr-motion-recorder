@@ -113,6 +113,7 @@ namespace VRMR.App.ViewModels
             SettingsPage = new SettingsViewModel(host);
             FirstRun = new FirstRunViewModel(host);
             CalibrationDefaults = new CalibrationSettingsViewModel(host.Calibration, () => null, true);
+            Audio = new RecordAudioViewModel(host.SettingsStore, host.CaptureOn);
             SettingsPage.CloseRequested += () => SettingsOpen = false;
             SettingsPage.SetupGuideRequested += () =>
             {
@@ -146,11 +147,14 @@ namespace VRMR.App.ViewModels
                 ? host.Ui.Every(TimeSpan.FromSeconds(1), UpdateSources)
                 : host.Ui.Every(TimeSpan.FromMinutes(1), UpdateCalibration);
             if (!host.Options.Benchmark)
+            {
                 host.Session.TakeChanged += () =>
                 {
                     host.UiState.Set("lastTake", host.Session.Take?.FilePath ?? "");
                     host.UiState.Set("lastTakePart", host.Session.Take?.PartId ?? "");
                 };
+                host.Session.FileMoved += (_, to) => host.UiState.Set("lastTake", to);
+            }
         }
 
         public AppHost Host { get; }
@@ -227,6 +231,9 @@ namespace VRMR.App.ViewModels
 
         /// <summary>The calibration defaults editor shown on the Settings page.</summary>
         public CalibrationSettingsViewModel CalibrationDefaults { get; }
+
+        /// <summary>The sound recorded with new takes (next to the record button).</summary>
+        public RecordAudioViewModel Audio { get; }
 
         public ObservableCollection<SourcePillViewModel> Sources { get; } = new();
         public ObservableCollection<ToastViewModel> Toasts { get; } = new();

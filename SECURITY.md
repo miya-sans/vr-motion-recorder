@@ -4,6 +4,8 @@
 
 A SteamVR take (`.vrmr`) can contain your headset, controller and tracker movements, device serial numbers, and the layout of your play area. Trimming or cutting a take changes playback and leaves the original samples in the file. Treat a trimmed take as the full recording when deciding whether to share it.
 
+A take recorded with sound has a `.wav` file next to it with everything the chosen device or program played, including music and, when a whole output device was recorded, voice chat. A take shares without its sound file.
+
 When captured, VRChat data can also include your display name, world name, avatar ID and name, face parameters and the avatar motion recorded by HUMR. For a bug report, a short test recording on the built-in mannequin is usually easier to share. Review any log excerpt for local paths and identifiers before posting it. See [File formats](docs/dev/file-formats.md) for details.
 
 ## Live connections

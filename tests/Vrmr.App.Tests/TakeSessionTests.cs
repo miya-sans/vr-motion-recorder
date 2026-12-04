@@ -287,10 +287,13 @@ namespace VRMR.App.Tests
                 Assert.True(s.Dirty);
                 Assert.True(await s.SaveAsync());
                 Assert.False(s.Dirty);
+                string renamed = s.Take.FilePath; // the file follows the take's new name
+                Assert.Equal("Renamed take.vrmr", Path.GetFileName(renamed));
+                Assert.False(File.Exists(path));
 
                 s.Close();
                 Assert.Null(s.Take);
-                Assert.True(await s.OpenAsync(path));
+                Assert.True(await s.OpenAsync(renamed));
                 Assert.Equal("Renamed take", s.Take.Name);
                 Assert.Equal(0.5, s.Take.Edits.TrimIn, 6);
                 Assert.False(s.Dirty);

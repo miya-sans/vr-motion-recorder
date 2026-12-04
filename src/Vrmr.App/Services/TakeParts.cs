@@ -159,7 +159,7 @@ namespace VRMR.App.Services
                 return 0;
             }
 
-            _session.SetParts(ranges.Select((r, i) => Make(rec, edits, r[0], r[1], $"{rec.Name} {i + 1}")).ToList());
+            _session.SetParts(ranges.Select((r, i) => Make(rec, edits, r[0], r[1], TakePart.NameFor(rec.Name, i + 1))).ToList());
             _status.Info($"Split into {ranges.Count} parts, listed under the take. Undo takes them back.");
             return ranges.Count;
         }
@@ -178,7 +178,7 @@ namespace VRMR.App.Services
             {
                 var self = new TakePart { Id = rec.PartId, Name = rec.Name, Edits = rec.Edits };
                 if (!Inside(self, t, dur)) return false;
-                var rest = Make(rec, rec.Edits, t, self.End(dur), rec.Name + " (2)");
+                var rest = Make(rec, rec.Edits, t, self.End(dur), SplitName(rec.Whole, rec.Name));
                 using (_session.Gesture())
                 {
                     _session.Edit("trimOut", e => e.TrimOut = t);
@@ -197,8 +197,8 @@ namespace VRMR.App.Services
                 if (!Inside(whole, t, dur)) return false;
                 _session.SetParts(new List<TakePart>
                 {
-                    Make(rec, rec.Edits, whole.Start, t, rec.Name + " 1"),
-                    Make(rec, rec.Edits, t, whole.End(dur), rec.Name + " 2")
+                    Make(rec, rec.Edits, whole.Start, t, TakePart.NameFor(rec.Name, 1)),
+                    Make(rec, rec.Edits, t, whole.End(dur), TakePart.NameFor(rec.Name, 2))
                 });
                 return true;
             }
@@ -214,7 +214,7 @@ namespace VRMR.App.Services
             if (!Inside(part, t, dur)) return false;
             var list = parts.ToList();
             list[i] = WithRange(part, part.Start, t, dur);
-            list.Insert(i + 1, Make(rec, part.Edits, t, part.End(dur), part.Name + " (2)"));
+            list.Insert(i + 1, Make(rec, part.Edits, t, part.End(dur), SplitName(rec, part.Name)));
             _session.SetParts(list);
             return true;
         }
@@ -243,7 +243,7 @@ namespace VRMR.App.Services
             var (lo, hi) = Kept(rec);
             if (ranges.Any(r => t > r.Start && t < r.End))
             {
-                _status.Info("The playhead is in a part: move it to a stretch without one to make a new part there.");
+                _status.Info("The playhead is in a part: move it between parts to make a new part there.");
                 return false;
             }
 
@@ -251,7 +251,7 @@ namespace VRMR.App.Services
                 b = Math.Min(hi, ranges.Where(r => r.Start >= t).Select(r => r.Start).DefaultIfEmpty(hi).Min());
             if (b - a < SplitMargin)
             {
-                _status.Info("There is no stretch without a part at the playhead.");
+                _status.Info("There is no gap between parts at the playhead.");
                 return false;
             }
 
@@ -310,7 +310,7 @@ namespace VRMR.App.Services
                     if (a - start >= SplitMargin)
                     {
                         after.Id = TakePart.NewId();
-                        after.Name = part.Name + " (2)";
+                        after.Name = SplitName(rec, part.Name);
                     }
 
                     list.Add(after);
@@ -322,13 +322,13 @@ namespace VRMR.App.Services
             list = list.OrderBy(p => p.Start).ToList();
             if (list.Count < 2)
             {
-                _status.Info("That stretch is the whole take already.");
+                _status.Info("That selection is the whole take already.");
                 return null;
             }
 
             if (own)
                 for (int i = 0; i < list.Count; i++)
-                    list[i].Name = $"{rec.Name} {i + 1}";
+                    list[i].Name = TakePart.NameFor(rec.Name, i + 1);
             double first = Math.Min(lo, list[0].Start), last = Math.Max(hi, list.Max(p => p.End(dur)));
             using (_session.Gesture())
             {
@@ -358,14 +358,14 @@ namespace VRMR.App.Services
             double a = t <= lo ? 0 : hi, b = t <= lo ? lo : dur;
             if (b - a < SplitMargin)
             {
-                _status.Info("There is no stretch outside the take's trims at the playhead.");
+                _status.Info("There is no room outside the take's trims at the playhead.");
                 return false;
             }
 
             var own = Make(rec, rec.Edits, lo, hi, "");
             var added = Make(rec, rec.Edits, a, b, "");
             var list = new[] { own, added }.OrderBy(p => p.Start).ToList();
-            for (int i = 0; i < list.Count; i++) list[i].Name = $"{rec.Name} {i + 1}";
+            for (int i = 0; i < list.Count; i++) list[i].Name = TakePart.NameFor(rec.Name, i + 1);
             double first = Math.Min(lo, a), last = Math.Max(hi, b);
             using (_session.Gesture())
             {
@@ -381,41 +381,51 @@ namespace VRMR.App.Services
             return true;
         }
 
+        /// <summary>
+        ///     The name of a split part's second piece: the next part number when the part has a made name, else its
+        ///     name with "(2)".
+        /// </summary>
+        static string SplitName(Recording whole, string name)
+        {
+            return name.StartsWith(TakePart.NameFor(whole.Name, 0)[..^1], StringComparison.Ordinal)
+                ? NewName(whole)
+                : name + " (2)";
+        }
+
         static string NewName(Recording whole)
         {
             for (int n = whole.Parts.Count + 1; ; n++)
             {
-                string name = $"{whole.Name} {n}";
+                string name = TakePart.NameFor(whole.Name, n);
                 if (whole.Parts.All(p => p.Name != name)) return name;
             }
         }
 
         /// <summary>
-        ///     Starts (or ends) the part being worked on at <paramref name="t" />: the selected part, else the one under the
-        ///     playhead, else for the start the next part and for the end the one before. A take without parts is its own
-        ///     part: its trims move. A part never reaches over its neighbours.
+        ///     Starts (or ends) what is being edited at <paramref name="t" />: the open part (its trims, never past its
+        ///     neighbours), else the take (its trims). Trimming the whole take leaves its parts as they are.
         /// </summary>
         public bool SetEdge(double t, bool start)
         {
             var rec = _session.Take;
             if (rec == null) return false;
-            if (rec.Whole == null && rec.Parts.Count == 0)
-            {
-                TrimTake(rec, t, start);
-                return true;
-            }
+            if (rec.Whole != null) return MoveEdge(rec.PartId, start, t);
+            TrimTake(rec, t, start);
+            return true;
+        }
 
-            var ranges = Ranges(rec);
-            string id = rec.PartId ?? Selected ?? PartAt(rec, t) ?? (start
-                ? ranges.FirstOrDefault(r => r.Start >= t).Part?.Id
-                : ranges.LastOrDefault(r => r.End <= t).Part?.Id);
-            if (id == null)
+        /// <summary>Opens a part of the open take's file for editing (the take is saved first); null opens the whole take.</summary>
+        public async Task<bool> EditAsync(string id)
+        {
+            var rec = _session.Take;
+            string path = (rec?.Whole ?? rec)?.FilePath;
+            if (path == null)
             {
-                _status.Info(start ? "There is no part after the playhead." : "There is no part before the playhead.");
+                _status.Info("Save the take first to edit its parts one by one.");
                 return false;
             }
 
-            return MoveEdge(id, start, t);
+            return await _session.OpenAsync(path, false, id);
         }
 
         /// <summary>The take's own start (or end) at <paramref name="t" />: its trim.</summary>

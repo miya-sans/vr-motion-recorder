@@ -360,6 +360,16 @@
         </StackPanel>
       </c:Section>
 
+      <!-- ============================================================ sound -->
+      <c:Section Header="Sound" StateKey="take.audio" IsVisible="{Binding HasAudio}">
+        <c:FieldRow Label="Sound timing" CanReset="{Binding AudioOffsetChanged}"
+                    ResetCommand="{Binding ResetAudioOffsetCommand}"
+                    ToolTip.Tip="Shifts the sound against the motion. Headsets play sound a little late, wireless ones up to 0.3 s: delay the sound by that much so the dance matches the beat.">
+          <c:NumberField Value="{Binding AudioOffset}" Minimum="-1" Maximum="1" Step="0.005" Decimals="3" Unit="s"
+                         ShowSign="True" HorizontalAlignment="Left" Width="110" />
+        </c:FieldRow>
+      </c:Section>
+
       <!-- ============================================================ fingers and face -->
       <c:Section Header="Fingers and face" StateKey="take.face">
         <StackPanel IsEnabled="{Binding HasTake}">

@@ -128,13 +128,58 @@
                                   VerticalAlignment="Center"
                                   ToolTip.Tip="Split the take here without stopping. When the recording stops, each stretch is a part of the take, listed under it." />
                   </StackPanel>
-                  <ComboBox x:Name="RecordDelay" Grid.Column="1" SelectedIndex="{Binding RecordDelayIndex}" VerticalAlignment="Center"
-                            ToolTip.Tip="Recording countdown" AutomationProperties.Name="Recording countdown">
-                    <ComboBoxItem>0 s</ComboBoxItem>
-                    <ComboBoxItem>1 s</ComboBoxItem>
-                    <ComboBoxItem>3 s</ComboBoxItem>
-                    <ComboBoxItem>5 s</ComboBoxItem>
-                  </ComboBox>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <ComboBox x:Name="RecordDelay" SelectedIndex="{Binding RecordDelayIndex}" VerticalAlignment="Center"
+                              ToolTip.Tip="Recording countdown" AutomationProperties.Name="Recording countdown">
+                      <ComboBoxItem>0 s</ComboBoxItem>
+                      <ComboBoxItem>1 s</ComboBoxItem>
+                      <ComboBoxItem>3 s</ComboBoxItem>
+                      <ComboBoxItem>5 s</ComboBoxItem>
+                    </ComboBox>
+                    <c:IconToggle x:Name="RecordAudioToggle" Classes="sound" Margin="6,0,0,0"
+                                  IsChecked="{Binding Audio.Enabled}" IsVisible="{Binding Audio.Available}"
+                                  IsEnabled="{Binding !IsRecording}" ToolTip.Tip="{Binding Audio.Tip}"
+                                  AutomationProperties.Name="Record sound" />
+                    <c:IconButton x:Name="AudioSourceButton" Icon="{DynamicResource Icon.ChevronDown}"
+                                  IsVisible="{Binding Audio.Available}" IsEnabled="{Binding !IsRecording}"
+                                  ToolTip.Tip="Sound to record: an output device, or one program">
+                      <c:IconButton.Flyout>
+                        <Flyout Placement="TopEdgeAlignedLeft">
+                          <StackPanel Width="340" Spacing="12">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <ComboBox ItemsSource="{Binding Audio.Sources}" SelectedItem="{Binding Audio.Selected}"
+                                        HorizontalAlignment="Stretch" AutomationProperties.Name="Sound to record">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:AudioSourceItem">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" ToolTip.Tip="{Binding Detail}">
+                                      <Panel Width="16" VerticalAlignment="Center">
+                                        <c:Icon Data="{DynamicResource Icon.Speaker}" IsVisible="{Binding !IsProgram}" />
+                                        <c:Icon Data="{DynamicResource Icon.Window}" IsVisible="{Binding IsProgram}" />
+                                      </Panel>
+                                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="250"
+                                                 Classes.secondary="{Binding Missing}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
+                              <c:IconButton Grid.Column="1" Icon="{DynamicResource Icon.Refresh}" Margin="6,0,0,0"
+                                            Command="{Binding Audio.RefreshCommand}"
+                                            ToolTip.Tip="Look for output devices and programs again" />
+                            </Grid>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Recording volume">
+                              <c:Icon Data="{DynamicResource Icon.Speaker}" VerticalAlignment="Center"
+                                      Foreground="{DynamicResource TextSecondaryBrush}" />
+                              <Slider Grid.Column="1" Minimum="0" Maximum="200" SmallChange="5" LargeChange="25"
+                                      Value="{Binding Audio.Volume}" Margin="8,0" VerticalAlignment="Center"
+                                      AutomationProperties.Name="Recording volume" />
+                              <TextBlock Grid.Column="2" Text="{Binding Audio.VolumeText}" Classes="secondary tabular"
+                                         MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                          </StackPanel>
+                        </Flyout>
+                      </c:IconButton.Flyout>
+                    </c:IconButton>
+                  </StackPanel>
                   <Button x:Name="CalibrateButton" Grid.Column="2" Command="{Binding CalibrateLiveCommand}"
                           IsEnabled="{Binding CanCalibrate}" Content="{Binding LiveCalibrationText}"
                           Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -164,20 +209,29 @@
                       IsVisible="{Binding TimelineOpen}" />
         <Panel Grid.Row="2" x:Name="TimelineHost" IsVisible="{Binding TimelineOpen}">
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsTakes}">
-            <StackPanel Orientation="Horizontal" Spacing="12" Margin="12,2" IsVisible="{Binding Takes.HasTake}">
-              <Panel VerticalAlignment="Center" ToolTip.Tip="{Binding Takes.Inspector.ScopeTip}">
-                <Border Classes="badge" Margin="0" Background="{DynamicResource NeutralSoftBrush}"
-                        IsVisible="{Binding !Takes.Inspector.IsPart}">
-                  <TextBlock Text="{Binding Takes.Inspector.ScopeText}" Foreground="{DynamicResource TextSecondaryBrush}" />
-                </Border>
-                <Border Classes="badge" Margin="0" Background="{DynamicResource AccentSoftBrush}"
-                        IsVisible="{Binding Takes.Inspector.IsPart}">
-                  <TextBlock Text="{Binding Takes.Inspector.ScopeText}" Foreground="{DynamicResource AccentBrush}" />
-                </Border>
-              </Panel>
-              <TextBlock Text="{Binding Takes.TimeText}" Classes="secondary tabular" ToolTip.Tip="{Binding Takes.TimeTip}" />
-              <TextBlock x:Name="FrameCounter" Text="{Binding Takes.FrameText}" Classes="secondary tabular" />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto" Margin="12,2,8,2" IsVisible="{Binding Takes.HasTake}">
+              <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Panel VerticalAlignment="Center" ToolTip.Tip="{Binding Takes.Inspector.ScopeTip}">
+                  <Border Classes="badge" Margin="0" Background="{DynamicResource NeutralSoftBrush}"
+                          IsVisible="{Binding !Takes.Inspector.IsPart}">
+                    <TextBlock Text="{Binding Takes.Inspector.ScopeText}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </Border>
+                  <Border Classes="badge" Margin="0" Background="{DynamicResource AccentSoftBrush}"
+                          IsVisible="{Binding Takes.Inspector.IsPart}">
+                    <TextBlock Text="{Binding Takes.Inspector.ScopeText}" Foreground="{DynamicResource AccentBrush}" />
+                  </Border>
+                </Panel>
+                <TextBlock Text="{Binding Takes.TimeText}" Classes="secondary tabular" ToolTip.Tip="{Binding Takes.TimeTip}" />
+                <TextBlock x:Name="FrameCounter" Text="{Binding Takes.FrameText}" Classes="secondary tabular" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+                <c:IconButton Classes="compact" Icon="{DynamicResource Icon.ZoomSelection}"
+                              Command="{Binding Takes.ZoomToSelectionCommand}"
+                              ToolTip.Tip="Zoom to the selection, else the selected part or the kept range (Z)" />
+                <c:IconButton Classes="compact" Icon="{DynamicResource Icon.ZoomAll}"
+                              Command="{Binding Takes.ZoomAllCommand}" ToolTip.Tip="Show the whole take (Shift+Z)" />
+              </StackPanel>
+            </Grid>
             <c:TimelineControl Grid.Row="1" x:Name="Timeline" Model="{Binding Takes.Timeline}" />
           </Grid>
           <ContentControl x:Name="SceneTimelineHost" IsVisible="{Binding IsScene}" />

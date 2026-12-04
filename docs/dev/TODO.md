@@ -29,16 +29,7 @@ The open avatar-selection and calibration work is described in the [Record desig
 - [ ] Check VRChat settings reads in the recorder, calibration watcher and tracking rig when integrations are disabled.
 - [ ] Verify SteamVR connection, device roles, play area, base stations, controller/finger input and reconnection after a restart. [SteamVR-only Live checklist](validation.md#check-steamvr-only-live-transitions)
 - [ ] With VRChat closed, record a performance including a tracker dropout, reopen it and export it. Measure preview CPU cost and check for lost samples.
-
-## Recording review and timeline
-
-- [ ] Rename the recording file when its name is set.
-- [ ] Append `Part 1`, `Part 2`, and so on to generated part names.
-- [ ] Make **Start here** and **End here** trim a part only when editing that part. Preserve parts when trimming the full take.
-- [ ] Start editing a part when it is double-clicked.
-- [ ] Rename the timeline’s **Stretch** mode to **Selection**.
-- [ ] Preserve the timeline selection when the playhead moves.
-- [ ] Add buttons and keyboard shortcuts to fit the zoom to the full timeline or the selection.
+- [ ] Record a dance with sound from VRChat and from a browser. Check the sound's timing against the motion with a wired and a wireless headset, and whether **Sound timing** needs a default.
 
 ## Scene editing
 
@@ -46,6 +37,7 @@ The [Scene workspace design](tab-ui-design.md#scene-workspace) tracks the deskto
 
 ## Export and import
 
+- [ ] Export a take's sound with its animation, trimmed and cut like the take and shifted by its sound timing, and import it with the clip in Blender and Unity.
 - [ ] Verify imports from the current build in Blender and Unity against the preview, including scene exports from the engine. Earlier measurements are in the [export guide](../export-and-pipeline.md).
 - [ ] Verify the experimental app-written Humanoid clip on the recorded avatar and a second avatar against Generic FBX, Humanoid FBX and Unity's own clip. [Export design](tab-ui-design.md#export)
 - [ ] Measure compound-pose body rotation error in the Humanoid converter. Earlier experiments found 0.014° mean error at half muscle range and 0.12° at full range. Unity muscle space cannot express every solved pose, so use Generic playback as the exact-pose reference.

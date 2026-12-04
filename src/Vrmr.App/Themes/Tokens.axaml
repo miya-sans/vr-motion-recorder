@@ -131,6 +131,7 @@
 
   <!-- Sizes: controls 28 high (32 in the top bar), corners 6 on controls and 8 on panels and popovers -->
   <sys:Double x:Key="ControlHeight">28</sys:Double>
+  <sys:Double x:Key="CompactControlHeight">22</sys:Double>
   <sys:Double x:Key="TopBarControlHeight">32</sys:Double>
   <sys:Double x:Key="TopBarHeight">48</sys:Double>
   <sys:Double x:Key="StatusBarHeight">24</sys:Double>

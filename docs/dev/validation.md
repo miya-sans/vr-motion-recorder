@@ -21,6 +21,8 @@ On Windows, `build.cmd` publishes `dist\VRMotionRecorder.exe`. `build.cmd test` 
 
 Some app tests skip unless `VRMR_PRIVATE_DATA` points to a folder containing copies of real `.vrmr` takes at its root or under `Recordings`. On Windows, the tests fall back to the user-level setting if the process setting yields no takes. The Settings mesh tests also need the corresponding avatar assets under `Avatars`. Run `build.cmd avatar-meshes` to run the two mesh tests and treat skips as failures.
 
+The sound tests in `AudioDeviceTests` play short beeps and skip unless `VRMR_AUDIO_TESTS=1` on Windows 11 with an output device. They record the test process's own sound, so other sounds playing do not disturb them. Set `VRMR_AUDIO_PROGRAM` to a program that is playing music, such as `cloudmusic` or `Spotify`, to also record about 4 s of it into a take and check that playback matches the recording. The simulated sound tests in `TakeAudioTests` and `AudioPlaybackTests` always run.
+
 Set `VRMR_SHOTS` to an output folder to save PNGs from screenshot tests. Keep private fixtures and screenshots containing avatar assets or take names out of commits.
 
 ## Check the desktop app manually

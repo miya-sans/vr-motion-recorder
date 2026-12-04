@@ -54,6 +54,10 @@ namespace VRMR.App.Services
         bool _previewPlaying;
         Action<double> _queuePlayhead;
         bool _restoring;
+
+        /// <summary>The whole take's name when it was opened or last saved: a new name moves its file.</summary>
+        string _savedName;
+
         CancellationTokenSource _previewCancel;
         CancellationTokenSource _solveCancel;
 
@@ -128,6 +132,9 @@ namespace VRMR.App.Services
 
         /// <summary>The edits changed; the argument names what ("*" after undo, redo or revert).</summary>
         public event Action<string> EditsChanged;
+
+        /// <summary>The take's file moved to follow its new name: the old path, then the new one.</summary>
+        public event Action<string, string> FileMoved;
 
         /// <summary>The solve state or its progress changed.</summary>
         public event Action SolveChanged;
@@ -212,6 +219,7 @@ namespace VRMR.App.Services
             CompleteWaiters(false);
             ClearPreviewClip();
             Take = rec;
+            _savedName = rec?.Name;
             Clip = null;
             Dirty = false;
             Opening = false;
@@ -429,14 +437,18 @@ namespace VRMR.App.Services
                 DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".vrmr");
             SetDirty(false);
             var file = rec.ForFile();
+            bool rename = rec.Whole == null && rec.FilePath != null && rec.Name != _savedName;
             try
             {
-                await Task.Run(() =>
+                string moved = await Task.Run(() =>
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     RecordingIO.Save(file, path);
+                    return rename ? MoveToName(path, rec.Name) : path;
                 });
-                rec.FilePath = path;
+                rec.FilePath = moved;
+                if (Take == rec) _savedName = rec.Name;
+                Moved(path, moved);
                 _status.Info($"Saved {rec.Name}");
                 return true;
             }
@@ -468,8 +480,35 @@ namespace VRMR.App.Services
             {
                 RecordingIO.Save(rec.ForFile(), rec.FilePath);
                 Dirty = false;
+                if (rec.Whole != null || rec.Name == _savedName) return;
+                string path = rec.FilePath;
+                rec.FilePath = MoveToName(path, rec.Name);
+                _savedName = rec.Name;
+                Moved(path, rec.FilePath);
             }
             catch (Exception ex) { AppLog.Error("Save take on exit: " + ex); }
+        }
+
+        /// <summary>Moves a saved take's file to its name; a file that cannot move (open elsewhere) stays.</summary>
+        static string MoveToName(string path, string name)
+        {
+            try { return TakeFiles.MoveToName(path, name); }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Renaming the take's file: " + ex.Message);
+                return path;
+            }
+        }
+
+        /// <summary>The take's file moved: the kept solves follow it, and listeners hear.</summary>
+        void Moved(string from, string to)
+        {
+            if (string.Equals(from, to, StringComparison.Ordinal)) return;
+            AppLog.Info($"Take file renamed: {Path.GetFileName(from)} -> {Path.GetFileName(to)}");
+            string a = Json.Serialize(from), b = Json.Serialize(to);
+            for (int i = 0; i < _solved.Count; i++)
+                _solved[i] = (_solved[i].Key.Replace(a, b, StringComparison.Ordinal), _solved[i].Clip, _solved[i].Ms);
+            FileMoved?.Invoke(from, to);
         }
 
         /// <summary>Reloads the take as it was last saved.</summary>
@@ -809,6 +848,8 @@ namespace VRMR.App.Services
         {
             var whole = rec.Whole ?? rec;
             string skeleton = rec.Profile == null ? "" : Json.Serialize(rec.Profile.ToJson());
+            var edits = rec.Edits.ToJson();
+            edits.Remove("audioOffset"); // the sound is not solved
             return Json.Serialize(new Dictionary<string, object>
             {
                 ["take"] = rec.FilePath ?? "memory:" + RuntimeHelpers.GetHashCode(whole),
@@ -818,7 +859,7 @@ namespace VRMR.App.Services
                     rec.Hands[0].Count + rec.Hands[1].Count
                 },
                 ["extra"] = rec.Extra,
-                ["edits"] = rec.Edits.ToJson(),
+                ["edits"] = edits,
                 ["roles"] = rec.Streams.Select(st => (object)st.BodyRole).ToList(),
                 ["profile"] = skeleton.Length + ":" + skeleton.GetHashCode(),
                 ["options"] = new List<object>

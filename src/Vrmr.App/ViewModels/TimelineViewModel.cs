@@ -37,6 +37,14 @@ namespace VRMR.App.ViewModels
     {
         public List<TimelineLane> Lanes { get; } = new();
 
+        /// <summary>
+        ///     The take's sound: the loudest sample (0..1) in each <see cref="AudioStep" /> seconds of its sound file, or
+        ///     null without one.
+        /// </summary>
+        public float[] AudioPeaks { get; set; }
+
+        public double AudioStep { get; } = 0.02;
+
         /// <summary>Face activity 0..1 per <see cref="FaceStep" /> seconds, or null without face tracking.</summary>
         public float[] FaceActivity { get; set; }
 
@@ -108,6 +116,8 @@ namespace VRMR.App.ViewModels
                 Spans = hmd != null ? Coverage(hmd.T, 0.3) : new List<double[]>()
             });
             d.FaceActivity = FaceActivityOf(r, d.FaceStep);
+            string audio = TakeAudio.Find(r);
+            if (audio != null) d.AudioPeaks = TakeAudio.Peaks(audio, d.AudioStep);
             d.Gaps = TrackerGaps.For(r).ToList();
             var tl = VrcTimeline.For(r);
             d.NotTracking = tl.NotTracking().Select(s => new[] { s[0] - PoseBuilder.HoldLead, s[1] }).ToList();
@@ -308,6 +318,33 @@ namespace VRMR.App.ViewModels
             Changed?.Invoke();
         }
 
+        /// <summary>Shows the selection, else the selected part, else the kept range, with a little around it.</summary>
+        public void FitSelection()
+        {
+            if (Take == null) return;
+            double a = TrimIn, b = TrimOut;
+            if (HasSelection)
+            {
+                a = SelectionStart;
+                b = SelectionEnd;
+            }
+            else
+            {
+                foreach ((string id, _, double start, double end) in Parts)
+                    if (id == SelectedPart)
+                    {
+                        a = start;
+                        b = end;
+                    }
+            }
+
+            double pad = Math.Max(0.05, (b - a) * 0.04);
+            ViewStart = Math.Max(0, a - pad);
+            ViewEnd = Math.Min(Duration, b + pad);
+            if (ViewEnd - ViewStart < 0.2) ViewEnd = Math.Min(Duration, ViewStart + 0.2);
+            Changed?.Invoke();
+        }
+
         /// <summary>Shows the kept range with a little of the take around it (a part opens like this).</summary>
         public void FitTrimmed()
         {
@@ -504,10 +541,7 @@ namespace VRMR.App.ViewModels
 
         // ---------------------------------------------------------------------------------------- edit commands
 
-        /// <summary>
-        ///     Start the part being worked on at the playhead: the selected part, else the one under the playhead, else the
-        ///     next one; without parts, the take (its trim).
-        /// </summary>
+        /// <summary>Starts the take, or the open part, at the playhead (its trim); the take's parts stay as they are.</summary>
         public void SetIn()
         {
             if (Take == null) return;
@@ -521,7 +555,7 @@ namespace VRMR.App.ViewModels
             _session.Edit("trimIn", e => e.TrimIn = Math.Max(0, Math.Min(t, tout - 0.05)));
         }
 
-        /// <summary>End the part being worked on at the playhead (else the one before it); without parts, the take.</summary>
+        /// <summary>Ends the take, or the open part, at the playhead (its trim); the take's parts stay as they are.</summary>
         public void SetOut()
         {
             if (Take == null) return;
@@ -533,6 +567,12 @@ namespace VRMR.App.ViewModels
 
             double t = Playhead, tin = TrimIn;
             _session.Edit("trimOut", e => e.TrimOut = Math.Max(t, tin + 0.05));
+        }
+
+        /// <summary>Opens a part for editing: its own trims, settings and solve.</summary>
+        public void EditPart(string id)
+        {
+            if (_parts != null && id != null && id != Take?.PartId) _ = _parts.EditAsync(id);
         }
 
         /// <summary>Remove the selected range from the take.</summary>

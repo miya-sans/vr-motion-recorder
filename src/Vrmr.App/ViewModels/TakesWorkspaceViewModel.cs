@@ -31,6 +31,10 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] string _emptyText = "";
         [ObservableProperty] string _emptyTitle = "";
         bool _framed, _active = true;
+
+        /// <summary>The open take has recorded sound.</summary>
+        [ObservableProperty] bool _hasAudio;
+
         [ObservableProperty] bool _hasBaseStations;
         [ObservableProperty] string _frameText = "";
         [ObservableProperty] bool _hasHeadset;
@@ -112,6 +116,7 @@ namespace VRMR.App.ViewModels
             _showAxisGizmo = s.ShowAxisGizmo;
 
             _session.TakeChanged += OnTakeChanged;
+            host.Audio.Changed += () => HasAudio = host.Audio.HasAudio;
             host.TakePresenter.ContactsReady += () => _host.Ui.Post(Present);
             _session.ClipChanged += OnClipChanged;
             _session.EditsChanged += OnEditsChanged;
@@ -182,6 +187,18 @@ namespace VRMR.App.ViewModels
         public bool ShowTakeTab => InspectorTab == TakeTab;
         public bool ShowExportTab => InspectorTab == ExportTab;
         public bool ShowDevicesTab => InspectorTab == DevicesTab;
+
+        /// <summary>The take's recorded sound plays with it.</summary>
+        public bool PlayAudio
+        {
+            get => _settings.Value.PlayAudio;
+            set
+            {
+                if (value == PlayAudio) return;
+                _settings.Update(nameof(Settings.PlayAudio), s => s.PlayAudio = value);
+                OnPropertyChanged();
+            }
+        }
 
         /// <summary>Speed labels for the transport.</summary>
         public IReadOnlyList<string> SpeedLabels { get; } = new[] { "0.25×", "0.5×", "1×", "1.5×", "2×" };
@@ -664,6 +681,20 @@ namespace VRMR.App.ViewModels
                 _host.FaceReplay.Restart();
                 _clock.Play(PlaySegments);
             }
+        }
+
+        /// <summary>Zooms the timeline to the selection, else the selected part, else the kept range.</summary>
+        [RelayCommand]
+        void ZoomToSelection()
+        {
+            Timeline.FitSelection();
+        }
+
+        /// <summary>Shows the whole take on the timeline.</summary>
+        [RelayCommand]
+        void ZoomAll()
+        {
+            if (HasTake) Timeline.FitAll();
         }
 
         [RelayCommand]

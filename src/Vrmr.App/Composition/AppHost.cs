@@ -60,6 +60,7 @@ namespace VRMR.App.Composition
             Session.PreviewSourceTime = () => Clock.Playhead;
             Clock.PlayheadChanged += QueuePlayheadPreview;
             Clock.StateChanged += QueuePlayheadPreview;
+            Audio = new AudioPlayback(Session, Clock, SettingsStore);
             TakePresenter = new TakePresenter(Session, Clock, Rooms);
             LivePresenter = new LivePresenter(Live) { Ik = new LiveIkPreview(Recorder.Calibrations, SettingsStore) };
             Placement = new PlacementService(Session, TakePresenter, Clock);
@@ -109,6 +110,10 @@ namespace VRMR.App.Composition
         // the Takes workspace
         public TakeSession Session { get; }
         public PlaybackClock Clock { get; }
+
+        /// <summary>Plays the open take's recorded sound with the playhead.</summary>
+        public AudioPlayback Audio { get; }
+
         public TakePresenter TakePresenter { get; }
         public LivePresenter LivePresenter { get; }
         public PlacementService Placement { get; }
@@ -136,6 +141,7 @@ namespace VRMR.App.Composition
             Session.SaveIfDirtyNow();
             Recording.Dispose();
             FaceReplay.Dispose();
+            Audio.Dispose();
             Session.Dispose();
             Library.Dispose();
             SettingsStore.Dispose();

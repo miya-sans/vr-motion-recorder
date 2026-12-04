@@ -15,6 +15,7 @@ The take format can change during this foundation work. A future build may be un
 See the [usage guide](docs/usage.md) for the full recording, editing and export workflows.
 
 - Capture SteamVR headset, controller, tracker and finger motion.
+- Record the music you perform to from an output device or one program, and play it back in step on the timeline.
 - Solve motion on a humanoid avatar and edit takes while preserving the raw recording.
 - Export animation to Blender or Unity.
 - Capture face parameters through VRChat OSC or the avatar's solved pose in worlds with HUMR.

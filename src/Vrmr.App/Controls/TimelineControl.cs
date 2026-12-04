@@ -59,6 +59,7 @@ namespace VRMR.App.Controls
     public sealed class TimelineControl : Control
     {
         const double LabelWidth = 96, RightPad = 10, RulerHeight = 22, LaneHeight = 14, HandleGrab = 6;
+        const double AudioLaneHeight = 2 * LaneHeight;
 
         public static readonly StyledProperty<TimelineViewModel> ModelProperty =
             AvaloniaProperty.Register<TimelineControl, TimelineViewModel>(nameof(Model));
@@ -68,7 +69,10 @@ namespace VRMR.App.Controls
         readonly ThemeBrushes _brushes;
         Drag _drag;
         TimelineFlag _hoverFlag;
-        double _lastX, _selectStart;
+        double _lastX, _pressX, _selectStart;
+        bool _selecting;
+        StreamGeometry _wave;
+        (float[] Peaks, double Start, double End, double Left, double Right, double Y, double Offset) _waveKey;
 
         static TimelineControl()
         {
@@ -117,6 +121,17 @@ namespace VRMR.App.Controls
             return RulerHeight + 6 + ((m.Data?.Lanes.Count ?? 2) + 2) * LaneHeight;
         }
 
+        /// <summary>The part on the Parts lane under the pointer, or null.</summary>
+        string PartUnder(TimelineViewModel m, Point p)
+        {
+            double y = LossLaneY(m) + LaneHeight, t = T(p.X);
+            if (p.Y < y || p.Y >= y + LaneHeight) return null;
+            foreach (var part in m.Parts)
+                if (t >= part.Start && t <= part.End)
+                    return part.Id;
+            return null;
+        }
+
         /// <summary>
         ///     The part edge under the pointer on the Parts lane: a start just right of it, an end just left of it, so two
         ///     parts that meet can each be grabbed.
@@ -145,7 +160,14 @@ namespace VRMR.App.Controls
             Focus();
             var p = e.GetPosition(this);
             var props = e.GetCurrentPoint(this).Properties;
-            _lastX = p.X;
+            _lastX = _pressX = p.X;
+            if (props.IsLeftButtonPressed && e.ClickCount == 2 && PartUnder(m, p) is { } open)
+            {
+                m.EditPart(open);
+                e.Handled = true;
+                return;
+            }
+
             if (props.IsMiddleButtonPressed) _drag = Drag.Pan;
             else if (props.IsRightButtonPressed)
             {
@@ -172,15 +194,15 @@ namespace VRMR.App.Controls
                 }
                 else if ((e.KeyModifiers & KeyModifiers.Shift) != 0 || p.Y > RulerHeight + 4)
                 {
+                    // a click moves the playhead and keeps the selection; a drag selects anew
                     _drag = Drag.Select;
+                    _selecting = false;
                     _selectStart = Math.Clamp(T(p.X), 0, m.Duration);
-                    m.SetSelection(_selectStart, _selectStart);
                     m.Preview(_selectStart);
                 }
                 else
                 {
                     _drag = Drag.Scrub;
-                    m.ClearSelection();
                     m.Scrub(T(p.X));
                 }
             }
@@ -216,6 +238,8 @@ namespace VRMR.App.Controls
             {
                 case Drag.Scrub: m.Scrub(t); break;
                 case Drag.Select:
+                    if (!_selecting && Math.Abs(p.X - _pressX) < 3) break;
+                    _selecting = true;
                     t = Math.Clamp(t, 0, m.Duration);
                     m.SetSelection(_selectStart, t);
                     m.Preview(t);
@@ -241,7 +265,7 @@ namespace VRMR.App.Controls
             var p = e.GetPosition(this);
             if (drag == Drag.TrimIn || drag == Drag.TrimOut) m.EndTrimDrag();
             else if (drag == Drag.PartEdge) m.EndPartDrag();
-            else if (drag == Drag.Select && !m.HasSelection)
+            else if (drag == Drag.Select && !_selecting)
             {
                 // a click on a shaded span (a tracking loss, VRChat's calibration mode) selects it, ready for Cut or Keep
                 double t = T(p.X), lossY = LossLaneY(m), partsY = lossY + LaneHeight;
@@ -257,11 +281,7 @@ namespace VRMR.App.Controls
                     m.SetSelection(span[0], span[1]);
                     m.Scrub(span[0]);
                 }
-                else
-                {
-                    m.ClearSelection();
-                    m.Scrub(t);
-                }
+                else m.Scrub(t);
             }
         }
 
@@ -413,6 +433,13 @@ namespace VRMR.App.Controls
                         y += LaneHeight;
                     }
 
+                    // the take's sound
+                    if (data.AudioPeaks != null)
+                    {
+                        c.DrawGeometry(_brushes.Faded("AccentBrush", 0.6), null, Waveform(m, data, y));
+                        y += AudioLaneHeight;
+                    }
+
                     // face activity
                     if (data.FaceActivity != null)
                     {
@@ -517,8 +544,61 @@ namespace VRMR.App.Controls
                     ly += LaneHeight;
                 }
 
+                if (data.AudioPeaks != null)
+                {
+                    Text(c, "Audio", 12, ly + (AudioLaneHeight - LaneHeight) / 2, "TextSecondaryBrush");
+                    ly += AudioLaneHeight;
+                }
+
                 if (data.FaceActivity != null) Text(c, "Face", 12, ly, "TextSecondaryBrush");
             }
+        }
+
+        /// <summary>
+        ///     The sound's outline on its lane: per pixel column the loudest peak under it, mirrored about the lane's
+        ///     middle. Kept until the view, the lane or the sound's timing changes, so playing redraws it cheaply.
+        /// </summary>
+        StreamGeometry Waveform(TimelineViewModel m, TimelineData data, double y)
+        {
+            double offset = m.Take.Edits.AudioOffset;
+            var key = (data.AudioPeaks, m.ViewStart, m.ViewEnd, Left, Right, y, offset);
+            if (_wave != null && key == _waveKey) return _wave;
+            float[] peaks = data.AudioPeaks;
+            double step = data.AudioStep, mid = y + AudioLaneHeight / 2, half = AudioLaneHeight / 2 - 2;
+            int columns = Math.Max(1, (int)Math.Ceiling(Right - Left));
+            double[] level = new double[columns];
+            for (int x = 0; x < columns; x++)
+            {
+                long k0 = (long)Math.Floor((T(Left + x) - offset) / step);
+                long k1 = Math.Max(k0, (long)Math.Floor((T(Left + x + 1) - offset) / step) - 1);
+                for (long k = Math.Max(0, k0); k <= k1 && k < peaks.Length; k++)
+                    level[x] = Math.Max(level[x], peaks[k]);
+            }
+
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(new Point(Left, mid), true);
+                for (int x = 0; x < columns; x++)
+                {
+                    double h = Math.Max(0.5, level[x] * half);
+                    ctx.LineTo(new Point(Left + x, mid - h));
+                    ctx.LineTo(new Point(Left + x + 1, mid - h));
+                }
+
+                for (int x = columns - 1; x >= 0; x--)
+                {
+                    double h = Math.Max(0.5, level[x] * half);
+                    ctx.LineTo(new Point(Left + x + 1, mid + h));
+                    ctx.LineTo(new Point(Left + x, mid + h));
+                }
+
+                ctx.EndFigure(true);
+            }
+
+            _wave = g;
+            _waveKey = key;
+            return g;
         }
 
         enum Drag { None, Scrub, Select, TrimIn, TrimOut, PartEdge, Pan }

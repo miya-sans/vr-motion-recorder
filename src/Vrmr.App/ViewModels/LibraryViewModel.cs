@@ -314,8 +314,14 @@ namespace VRMR.App.ViewModels
             var take = _session.Take;
             if (take?.FilePath != null && string.Equals(take.FilePath, path, StringComparison.OrdinalIgnoreCase))
             {
-                if (take.Whole == null) _session.SetName(name);
-                else _host.Status.Info("Open the whole take to rename it, or rename it on the Take tab.");
+                if (take.Whole != null)
+                {
+                    _host.Status.Info("Open the whole take to rename it, or rename it on the Take tab.");
+                    return;
+                }
+
+                _session.SetName(name);
+                await _session.SaveAsync(); // the file follows the name
                 return;
             }
 
@@ -326,6 +332,7 @@ namespace VRMR.App.ViewModels
                     var rec = RecordingIO.Load(path);
                     rec.Name = name;
                     RecordingIO.Save(rec, path);
+                    TakeFiles.MoveToName(path, name);
                 });
                 _library.Refresh();
             }

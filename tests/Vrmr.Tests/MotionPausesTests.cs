@@ -149,7 +149,7 @@ namespace VRMR.Tests
         {
             var edits = new EditList { FaceOffset = 0.1 };
             var parts = TakePart.SplitAt(edits, new[] { 40.0, 10.0, 10.5, 99.6 }, 100, "Rec");
-            Assert.Equal(new[] { "Rec 1", "Rec 2", "Rec 3" }, parts.Select(p => p.Name).ToArray());
+            Assert.Equal(new[] { "Rec Part 1", "Rec Part 2", "Rec Part 3" }, parts.Select(p => p.Name).ToArray());
             Assert.Equal(new[] { 0.0, 10.0, 40.0 }, parts.Select(p => p.Start).ToArray()); // 10.5 and 99.6 are too close
             Assert.Equal(new[] { 10.0, 40.0, 100.0 }, parts.Select(p => p.End(100)).ToArray());
             Assert.All(parts, p => Assert.Equal(0.1, p.Edits.FaceOffset, 6));

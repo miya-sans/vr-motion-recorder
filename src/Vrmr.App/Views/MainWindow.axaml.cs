@@ -57,6 +57,9 @@ namespace VRMR.App.Views
                 if (e.PropertyName is nameof(ShellViewModel.LibraryOpen) or nameof(ShellViewModel.InspectorOpen)
                     or nameof(ShellViewModel.TimelineOpen)) ApplyPanelSizes();
             };
+            // the programs with a window change all the time: list them whenever the sound menu opens
+            if (AudioSourceButton.Flyout is { } audioMenu)
+                audioMenu.Opened += (_, _) => shell.Audio.RefreshCommand.Execute(null);
             shell.Library.ConfirmDelete = ConfirmDeleteAsync;
             shell.Library.ConfirmRemovePart = ConfirmRemovePartAsync;
             shell.Library.PickFile = PickTakeAsync;
@@ -372,6 +375,14 @@ namespace VRMR.App.Views
                 }
             }
 
+            if (e.Key == Key.Z)
+            {
+                if (shift) takes.ZoomAllCommand.Execute(null);
+                else takes.ZoomToSelectionCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
             if (shift) return;
             // the arrows belong to a focused list or combo box; elsewhere they drive the transport
             var focus = FocusManager?.GetFocusedElement();
@@ -397,6 +408,10 @@ namespace VRMR.App.Views
                 case Key.I: takes.SetInCommand.Execute(null); break;
                 case Key.O: takes.SetOutCommand.Execute(null); break;
                 case Key.Delete: takes.CutCommand.Execute(null); break;
+                case Key.Escape:
+                    if (!takes.Timeline.HasSelection && takes.Timeline.SelectedPart == null) return;
+                    takes.Timeline.ClearSelection();
+                    break;
                 case Key.F: takes.FrameAllCommand.Execute(null); break;
                 case Key.NumPad1: takes.SetView(VRMR.Render.ViewPreset.Front); break;
                 case Key.NumPad3: takes.SetView(VRMR.Render.ViewPreset.Side); break;

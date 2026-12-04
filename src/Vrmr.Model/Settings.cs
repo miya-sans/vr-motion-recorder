@@ -17,6 +17,18 @@ namespace VRMR
         /// <summary>The version of the settings file this code writes.</summary>
         public const int SchemaVersion = 2;
 
+        /// <summary>The recorded sound's volume (1 = as played).</summary>
+        public float AudioGain = 1f;
+
+        /// <summary>
+        ///     The sound recorded with takes: "" for the default output device, "device:" and an output device's id, or
+        ///     "app:" and a program's name.
+        /// </summary>
+        public string AudioSource = "";
+
+        /// <summary>The name shown for <see cref="AudioSource" /> while it is not available.</summary>
+        public string AudioSourceName = "";
+
         public bool AutoLinkCalibration = true; // new takes use the latest matching calibration snapshot
 
         /// <summary>The avatar location relative to the project, or an absolute path.</summary>
@@ -93,10 +105,16 @@ namespace VRMR
         /// </summary>
         public Dictionary<string, List<string>> PreviewHiddenMeshes = new();
 
+        /// <summary>Play a take's recorded sound with it.</summary>
+        public bool PlayAudio = true;
+
         public bool PreviewMesh = true, PreviewSkeleton; // avatar mesh from its FBX in the 3D view
         public bool PreviewWhileRecording = true;
         /// <summary>The shared root for relative library paths.</summary>
         public string ProjectFolder;
+
+        /// <summary>Record the sound of <see cref="AudioSource" /> next to each new take (<see cref="TakeAudio" />).</summary>
+        public bool RecordAudio;
 
         public string RecordTriggerParam = "VRMR/Record";
 
@@ -258,6 +276,11 @@ namespace VRMR
             HotkeyRecord = d.GetStr("hotkeyRecord", HotkeyRecord);
             RecordTriggerParam = d.GetStr("recordTriggerParam", RecordTriggerParam);
             PreviewWhileRecording = d.GetBool("previewWhileRecording", PreviewWhileRecording);
+            RecordAudio = d.GetBool("recordAudio", RecordAudio);
+            AudioSource = d.GetStr("audioSource", AudioSource);
+            AudioSourceName = d.GetStr("audioSourceName", AudioSourceName);
+            AudioGain = Math.Clamp(d.GetF("audioGain", AudioGain), 0f, 4f);
+            PlayAudio = d.GetBool("playAudio", PlayAudio);
             var cal = d.GetObj("calibrationDefaults");
             if (cal != null) CalibrationDefaults = CalibrationSettings.FromJson(cal);
             WatchCalibrations = d.GetBool("watchCalibrations", WatchCalibrations);
@@ -356,6 +379,11 @@ namespace VRMR
             d["hotkeyRecord"] = HotkeyRecord;
             d["recordTriggerParam"] = RecordTriggerParam;
             d["previewWhileRecording"] = PreviewWhileRecording;
+            d["recordAudio"] = RecordAudio;
+            d["audioSource"] = AudioSource;
+            d["audioSourceName"] = AudioSourceName;
+            d["audioGain"] = (double)AudioGain;
+            d["playAudio"] = PlayAudio;
             d["calibrationDefaults"] = CalibrationDefaults.ToJson();
             var roles = new Dictionary<string, object>();
             foreach (var kv in TrackerRoleOverrides) roles[kv.Key] = kv.Value;

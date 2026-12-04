@@ -144,6 +144,8 @@ namespace VRMR.App.ViewModels
         readonly TakesWorkspaceViewModel _workspace;
         List<AvatarEntry> _avatarEntries = new();
 
+        [ObservableProperty] double _audioOffset;
+        [ObservableProperty] bool _audioOffsetChanged;
         [ObservableProperty] int _avatarIndex;
         [ObservableProperty] string _avatarNote = "";
         [ObservableProperty] string _avatarTip = "";
@@ -165,6 +167,10 @@ namespace VRMR.App.ViewModels
         [ObservableProperty] bool _faceOffsetChanged;
 
         [ObservableProperty] int _fingerSourceIndex;
+
+        /// <summary>The take has recorded sound.</summary>
+        [ObservableProperty] bool _hasAudio;
+
         [ObservableProperty] bool _hasLosses;
         [ObservableProperty] bool _hasMarks;
         [ObservableProperty] bool _hasParts;
@@ -254,6 +260,7 @@ namespace VRMR.App.ViewModels
             _stillSpeed = host.UiState.GetNumber(StillKey, split.StillSpeed * 100);
             _shortestPart = host.UiState.GetNumber(ShortestKey, split.MinPart);
             _session.TakeChanged += SyncAll;
+            host.Audio.Changed += () => HasAudio = host.Audio.HasAudio;
             _session.EditsChanged += what =>
             {
                 if (what == "roles") host.Ui.Post(SyncEdits);
@@ -544,7 +551,7 @@ namespace VRMR.App.ViewModels
             var tl = _workspace.Timeline;
             if (MarkTrackerIndex < 0 || MarkTrackerIndex >= _markable.Count ||
                 !_trackers.MarkLost(_markable[MarkTrackerIndex].stream, tl.SelectionStart, tl.SelectionEnd))
-                _host.Status.Info("Select the stretch on the timeline first (drag in the lanes), then mark it.");
+                _host.Status.Info("Make a selection on the timeline first (drag in the lanes), then mark it.");
         }
 
         [RelayCommand]
@@ -716,6 +723,17 @@ namespace VRMR.App.ViewModels
             FaceOffset = 0;
         }
 
+        partial void OnAudioOffsetChanged(double value)
+        {
+            if (!_syncing) _session.Edit("audioOffset", e => e.AudioOffset = value);
+        }
+
+        [RelayCommand]
+        void ResetAudioOffset()
+        {
+            AudioOffset = 0;
+        }
+
         // ------------------------------------------------------------------------------------------ sync
 
         void SyncAll()
@@ -782,6 +800,8 @@ namespace VRMR.App.ViewModels
                     FingerSourceIndex = Math.Max(0, Array.IndexOf(FingerSourceIds, r.Edits.FingerSource));
                     FaceOffset = r.Edits.FaceOffset;
                     FaceOffsetChanged = Math.Abs(r.Edits.FaceOffset) > 1e-6;
+                    AudioOffset = r.Edits.AudioOffset;
+                    AudioOffsetChanged = Math.Abs(r.Edits.AudioOffset) > 1e-6;
                 }
 
                 HasMarks = r?.Edits.TrackerGaps.Count > 0;
