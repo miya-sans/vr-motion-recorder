@@ -152,7 +152,7 @@ namespace VRMR.App.Viewport
             if (_modelsOf != c)
             {
                 _modelsOf = c;
-                _models = RenderModels(r);
+                _models = RenderModels(r, c);
             }
 
             var calPose = CalibrationPose ? CalibrationAt(c, f) : null;
@@ -258,11 +258,11 @@ namespace VRMR.App.Viewport
 
         /// <summary>
         ///     The render model of each role's device in a take: the headset, the controllers by hand, and the trackers by
-        ///     the body role set or found for them.
+        ///     the body role the solve gave them (kept in the clip, so a solve kept from before still knows them).
         /// </summary>
-        static Dictionary<string, string> RenderModels(Recording r)
+        static Dictionary<string, string> RenderModels(Recording r, BakedClip clip)
         {
-            var models = new Dictionary<string, string>();
+            var models = new Dictionary<string, string>(clip.TrackerModels);
             foreach (var d in r.Devices)
             {
                 string model = d.Info.GetStr("renderModel", "");

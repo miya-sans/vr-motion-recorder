@@ -23,6 +23,9 @@ namespace VRMR
         public readonly Dictionary<string, float[]> ParamValues = new(); // raw params
         public readonly Dictionary<string, bool[]> TrackerValid = new();
         public readonly Dictionary<string, Pose[]> Trackers = new();
+
+        /// <summary>The SteamVR render model of the device behind each body tracker role, as the solve assigned them.</summary>
+        public readonly Dictionary<string, string> TrackerModels = new();
         public string BodySource = "none"; // humr | ik | none
         public bool[] BoneExists;
 

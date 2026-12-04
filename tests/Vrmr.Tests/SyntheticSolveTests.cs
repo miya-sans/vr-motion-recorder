@@ -34,6 +34,19 @@ namespace VRMR.Tests
         }
 
         [Fact]
+        public void TheClipKeepsTheRenderModelOfEachTrackerRole()
+        {
+            BodySolverSetup.Register();
+            var take = SyntheticTake.Create();
+            take.Devices.Single(d => d.Serial == "TRK-HIPS").Info["renderModel"] = "{tundra_labs}tundra_tracker";
+            var clip = PoseBuilder.Bake(take, Mannequin.Profile(), new BakeOptions { Fps = 60 });
+
+            // a take opened again reuses the clip: its devices have no role from a solve, the clip still knows
+            Assert.Equal("{tundra_labs}tundra_tracker", clip.TrackerModels["Hips"]);
+            Assert.DoesNotContain("LeftFoot", clip.TrackerModels.Keys); // no render model recorded
+        }
+
+        [Fact]
         public void LinkedCalibrationAssignsRolesForALyingDownTake()
         {
             var take = SyntheticTake.Create();

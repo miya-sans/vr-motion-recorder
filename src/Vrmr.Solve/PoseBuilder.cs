@@ -824,6 +824,12 @@ namespace VRMR
                     if ((f & 127) == 0) progress?.Invoke(0.8f * f / n);
                 }
 
+                foreach (var kv in rig.TrackerStreams)
+                {
+                    string model = kv.Value.Info.GetStr("renderModel", "");
+                    if (model.Length > 0) clip.TrackerModels.TryAdd(kv.Key.ToString(), model);
+                }
+
                 foreach (var kv in rig.TrackerTracks(ownTimes.ToArray()))
                 {
                     if (!clip.Trackers.TryGetValue(kv.Key, out var tp))

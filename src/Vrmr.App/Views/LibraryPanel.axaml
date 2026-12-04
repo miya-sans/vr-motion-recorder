@@ -57,15 +57,13 @@
                    Margin="{DynamicResource GapLeft}" TextTrimming="CharacterEllipsis" />
       </Grid>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-        <c:IconButton Classes="compact" Icon="{DynamicResource Icon.Refresh}" Command="{Binding RefreshCommand}"
-                      ToolTip.Tip="Read the recordings folder again" />
-        <c:IconButton Classes="compact" Icon="{DynamicResource Icon.Folder}" Command="{Binding OpenFolderCommand}"
+        <c:IconButton Icon="{DynamicResource Icon.Folder}" Command="{Binding OpenFolderCommand}"
                       ToolTip.Tip="Open the recordings folder" />
-        <c:IconButton Classes="compact" Icon="{DynamicResource Icon.File}" Command="{Binding OpenFileCommand}"
+        <c:IconButton Icon="{DynamicResource Icon.File}" Command="{Binding OpenFileCommand}"
                       ToolTip.Tip="Open a take file from anywhere (Ctrl+O)" />
-        <c:IconButton Classes="compact" Icon="{DynamicResource Icon.Reveal}" Command="{Binding RevealCommand}"
+        <c:IconButton Icon="{DynamicResource Icon.Reveal}" Command="{Binding RevealCommand}"
                       ToolTip.Tip="Show the selected take in its folder" />
-        <c:IconButton Classes="compact" Icon="{DynamicResource Icon.Trash}" Command="{Binding DeleteCommand}"
+        <c:IconButton Icon="{DynamicResource Icon.Trash}" Command="{Binding DeleteCommand}"
                       ToolTip.Tip="Move the selected take to the Recycle Bin" />
       </StackPanel>
     </Grid>

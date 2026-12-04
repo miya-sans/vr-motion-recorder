@@ -1467,6 +1467,9 @@ namespace VRMR
             return res;
         }
 
+        /// <summary>The body tracker roles and the devices assigned to them.</summary>
+        public IEnumerable<KeyValuePair<BodyRole, PoseStream>> TrackerStreams => _trackers;
+
         public Dictionary<string, Tuple<Pose[], bool[]>> TrackerTracks(double[] times)
         {
             var res = new Dictionary<string, Tuple<Pose[], bool[]>>();
