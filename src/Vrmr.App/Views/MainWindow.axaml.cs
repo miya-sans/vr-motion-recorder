@@ -70,7 +70,7 @@ namespace VRMR.App.Views
             }
             shell.Library.ConfirmDelete = ConfirmDeleteAsync;
             shell.Library.ConfirmRemovePart = ConfirmRemovePartAsync;
-            shell.Library.ConfirmRemoveSound = ConfirmRemoveSoundAsync;
+            shell.Library.PickCopyPath = PickCopyPathAsync;
             shell.Library.PickFile = PickTakeAsync;
             LibrarySplitter.DragCompleted += (o, e) =>
             {
@@ -219,11 +219,19 @@ namespace VRMR.App.Views
             return await dialog.ShowDialog<bool>(this);
         }
 
-        async Task<bool> ConfirmRemoveSoundAsync(string name)
+        async Task<string> PickCopyPathAsync(string name, string folder)
         {
-            var dialog = new ConfirmDialog($"Remove the sound from \"{name}\"?",
-                "The take keeps its motion and edits. The sound cannot be brought back.", "Remove");
-            return await dialog.ShowDialog<bool>(this);
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save the motion, with the sound in a WAV file beside it",
+                SuggestedFileName = name,
+                DefaultExtension = "vrmr",
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(folder),
+                ShowOverwritePrompt = true,
+                FileTypeChoices = new[]
+                    { new FilePickerFileType("VR Motion Recorder take") { Patterns = new[] { "*.vrmr" } } }
+            });
+            return file?.TryGetLocalPath();
         }
 
         async Task<string> PickTakeAsync()

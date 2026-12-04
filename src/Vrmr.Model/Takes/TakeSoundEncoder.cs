@@ -27,6 +27,7 @@ namespace VRMR
         readonly IResampler _resampler;
         readonly Thread _thread;
         bool _disposed, _failed;
+        double _energy;
         int _filled;
         float _peak;
 
@@ -145,6 +146,7 @@ namespace VRMR
                     float v = Math.Clamp(samples[2 * i + k], -1f, 1f);
                     _frame[2 * _filled + k] = v;
                     _peak = Math.Max(_peak, Math.Abs(v));
+                    _energy += v * v;
                 }
 
                 _filled += n;
@@ -156,9 +158,11 @@ namespace VRMR
         void Encode()
         {
             int n = _encoder.Encode(_frame, TakeSound.FrameSize, _packet, _packet.Length);
-            _output.AppendSound(_packet.AsSpan(0, n), (byte)MathF.Round(_peak * 255));
+            double rms = Math.Sqrt(_energy / _frame.Length);
+            _output.AppendSound(_packet.AsSpan(0, n), (byte)MathF.Round(_peak * 255), (byte)Math.Round(rms * 255));
             _filled = 0;
             _peak = 0;
+            _energy = 0;
         }
 
         readonly record struct Block(float[] Samples, int Frames, long Silence);

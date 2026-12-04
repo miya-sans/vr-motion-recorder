@@ -59,7 +59,12 @@ namespace VRMR.App.Controls
     public sealed class TimelineControl : Control
     {
         const double LabelWidth = 96, RightPad = 10, RulerHeight = 22, LaneHeight = 14, HandleGrab = 6;
-        const double AudioLaneHeight = 2 * LaneHeight;
+
+        /// <summary>The sound lane's height: two lanes, up to this when the timeline has room.</summary>
+        const double AudioLaneMax = 64;
+
+        /// <summary>The longest view that shows the decoded waveform instead of the stored levels.</summary>
+        const double DetailSeconds = 60;
 
         public static readonly StyledProperty<TimelineViewModel> ModelProperty =
             AvaloniaProperty.Register<TimelineControl, TimelineViewModel>(nameof(Model));
@@ -70,9 +75,10 @@ namespace VRMR.App.Controls
         Drag _drag;
         TimelineFlag _hoverFlag;
         double _lastX, _pressX, _selectStart;
+        double _audioHeight;
         bool _selecting;
-        StreamGeometry _wave;
-        (float[] Peaks, double Start, double End, double Left, double Right, double Y, double Offset) _waveKey;
+        (StreamGeometry Outline, StreamGeometry Body) _wave;
+        (object Source, double Start, double End, double Left, double Right, double Y, double H, double Offset) _waveKey;
 
         static TimelineControl()
         {
@@ -434,10 +440,14 @@ namespace VRMR.App.Controls
                     }
 
                     // the take's sound
-                    if (data.AudioPeaks != null)
+                    if (data.Audio != null)
                     {
-                        c.DrawGeometry(_brushes.Faded("AccentBrush", 0.6), null, Waveform(m, data, y));
-                        y += AudioLaneHeight;
+                        _audioHeight = Math.Clamp(bottom - y - (data.FaceActivity != null ? 24 : 4), 2 * LaneHeight,
+                            AudioLaneMax);
+                        var (outline, body) = Waveform(m, data, y, _audioHeight);
+                        c.DrawGeometry(_brushes.Faded("AccentBrush", 0.4), null, outline);
+                        c.DrawGeometry(_brushes.Faded("AccentBrush", 0.9), null, body);
+                        y += _audioHeight;
                     }
 
                     // face activity
@@ -544,10 +554,10 @@ namespace VRMR.App.Controls
                     ly += LaneHeight;
                 }
 
-                if (data.AudioPeaks != null)
+                if (data.Audio != null)
                 {
-                    Text(c, "Audio", 12, ly + (AudioLaneHeight - LaneHeight) / 2, "TextSecondaryBrush");
-                    ly += AudioLaneHeight;
+                    Text(c, "Audio", 12, ly + (_audioHeight - LaneHeight) / 2, "TextSecondaryBrush");
+                    ly += _audioHeight;
                 }
 
                 if (data.FaceActivity != null) Text(c, "Face", 12, ly, "TextSecondaryBrush");
@@ -555,49 +565,108 @@ namespace VRMR.App.Controls
         }
 
         /// <summary>
-        ///     The sound's outline on its lane: per pixel column the loudest peak under it, mirrored about the lane's
-        ///     middle. Kept until the view, the lane or the sound's timing changes, so playing redraws it cheaply.
+        ///     The sound on its lane as two shapes: a faint outline of the loudest samples and a solid body of the RMS
+        ///     level, enlarged by <see cref="TimelineData.AudioScale" />. Zoomed in to a column per stored step or less,
+        ///     the sound is decoded and the outline follows the lowest and highest sample of each column; the stored
+        ///     levels show until it arrives. Kept until the view, the lane or the sound's timing changes, so playing
+        ///     redraws it cheaply.
         /// </summary>
-        StreamGeometry Waveform(TimelineViewModel m, TimelineData data, double y)
+        (StreamGeometry Outline, StreamGeometry Body) Waveform(TimelineViewModel m, TimelineData data, double y, double h)
         {
             double offset = m.Take.Edits.AudioOffset;
-            var key = (data.AudioPeaks, m.ViewStart, m.ViewEnd, Left, Right, y, offset);
-            if (_wave != null && key == _waveKey) return _wave;
-            float[] peaks = data.AudioPeaks;
-            double step = data.AudioStep, mid = y + AudioLaneHeight / 2, half = AudioLaneHeight / 2 - 2;
             int columns = Math.Max(1, (int)Math.Ceiling(Right - Left));
-            double[] level = new double[columns];
+            double t0 = T(Left) - offset, t1 = T(Left + columns) - offset;
+            object source = data.Audio;
+            if ((t1 - t0) / columns <= data.AudioStep && t1 - t0 <= DetailSeconds)
+            {
+                m.RequestAudioDetail(t0, t1, columns);
+                var detail = m.AudioDetail;
+                if (detail != null && detail.Start == t0 && detail.End == t1 && detail.Min.Length == columns)
+                    source = detail;
+            }
+
+            var key = (source, m.ViewStart, m.ViewEnd, Left, Right, y, h, offset);
+            if (_wave.Outline != null && key == _waveKey) return _wave;
+            float[] upper, lower, rms;
+            if (source is SoundDetail d)
+            {
+                upper = d.Max;
+                lower = d.Min;
+                rms = d.Rms;
+            }
+            else
+            {
+                Levels(data.Audio, offset, columns, out upper, out rms);
+                lower = Negated(upper);
+            }
+
+            double mid = y + h / 2, half = h / 2 - 1;
+            _wave = (Shape(Left, mid, half, data.AudioScale, upper, lower, 1),
+                Shape(Left, mid, half, data.AudioScale, rms, Negated(rms), 0));
+            _waveKey = key;
+            return _wave;
+        }
+
+        /// <summary>The loudest sample and the RMS level under each pixel column, from the stored levels.</summary>
+        void Levels(SoundEnvelope audio, double offset, int columns, out float[] peak, out float[] rms)
+        {
+            peak = new float[columns];
+            rms = new float[columns];
             for (int x = 0; x < columns; x++)
             {
-                long k0 = (long)Math.Floor((T(Left + x) - offset) / step);
-                long k1 = Math.Max(k0, (long)Math.Floor((T(Left + x + 1) - offset) / step) - 1);
-                for (long k = Math.Max(0, k0); k <= k1 && k < peaks.Length; k++)
-                    level[x] = Math.Max(level[x], peaks[k]);
+                long k0 = (long)Math.Floor((T(Left + x) - offset) / audio.Step);
+                long k1 = Math.Max(k0, (long)Math.Ceiling((T(Left + x + 1) - offset) / audio.Step) - 1);
+                double energy = 0;
+                int n = 0;
+                for (long k = Math.Max(0, k0); k <= k1 && k < audio.Peak.Length; k++)
+                {
+                    peak[x] = Math.Max(peak[x], audio.Peak[k]);
+                    energy += audio.Rms[k] * audio.Rms[k];
+                    n++;
+                }
+
+                if (n > 0) rms[x] = (float)Math.Sqrt(energy / n);
+            }
+        }
+
+        static float[] Negated(float[] values)
+        {
+            float[] r = new float[values.Length];
+            for (int i = 0; i < r.Length; i++) r[i] = -values[i];
+            return r;
+        }
+
+        /// <summary>
+        ///     The shape between two curves of sound values (-1..1, upward positive), one point per column, at least
+        ///     <paramref name="thinnest" /> pixels thick.
+        /// </summary>
+        static StreamGeometry Shape(double left, double mid, double half, double scale, float[] upper, float[] lower,
+            double thinnest)
+        {
+            int n = upper.Length;
+            double[] top = new double[n], bottom = new double[n];
+            for (int x = 0; x < n; x++)
+            {
+                top[x] = mid - Math.Clamp(upper[x] * scale, -1, 1) * half;
+                bottom[x] = mid - Math.Clamp(lower[x] * scale, -1, 1) * half;
+                if (bottom[x] - top[x] >= thinnest) continue;
+                double centre = (top[x] + bottom[x]) / 2;
+                top[x] = centre - thinnest / 2;
+                bottom[x] = centre + thinnest / 2;
             }
 
             var g = new StreamGeometry();
             using (var ctx = g.Open())
             {
-                ctx.BeginFigure(new Point(Left, mid), true);
-                for (int x = 0; x < columns; x++)
-                {
-                    double h = Math.Max(0.5, level[x] * half);
-                    ctx.LineTo(new Point(Left + x, mid - h));
-                    ctx.LineTo(new Point(Left + x + 1, mid - h));
-                }
-
-                for (int x = columns - 1; x >= 0; x--)
-                {
-                    double h = Math.Max(0.5, level[x] * half);
-                    ctx.LineTo(new Point(Left + x + 1, mid + h));
-                    ctx.LineTo(new Point(Left + x, mid + h));
-                }
-
+                ctx.BeginFigure(new Point(left, top[0]), true);
+                for (int x = 0; x < n; x++) ctx.LineTo(new Point(left + x + 0.5, top[x]));
+                ctx.LineTo(new Point(left + n, top[n - 1]));
+                ctx.LineTo(new Point(left + n, bottom[n - 1]));
+                for (int x = n - 1; x >= 0; x--) ctx.LineTo(new Point(left + x + 0.5, bottom[x]));
+                ctx.LineTo(new Point(left, bottom[0]));
                 ctx.EndFigure(true);
             }
 
-            _wave = g;
-            _waveKey = key;
             return g;
         }
 

@@ -11,9 +11,10 @@ namespace VRMR
     /// <summary>
     ///     A take's sound inside its file: an <c>AUDH</c> chunk (JSON <see cref="SoundHeader" />) and <c>AUDP</c> chunks of
     ///     Opus packets, 20 ms each at 48 kHz stereo. <c>AUDP</c>: i64 index of the first packet, i32 count, count × u16
-    ///     packet lengths, count × u8 peaks (the loudest input sample of each packet, 0..255), then the packets. Output
-    ///     sample s of the decoder is at take time <see cref="SoundHeader.Start" /> + (s − <see cref="SoundHeader.PreSkip" />)
-    ///     / 48000, and peak k covers take times from Start + k × 0.02 s.
+    ///     packet lengths, count × u8 peaks (the loudest input sample of each packet, 0..255), count × u8 RMS levels, then
+    ///     the packets. A chunk without the RMS table (the first version) reads with half the peak. Output sample s of the
+    ///     decoder is at take time <see cref="SoundHeader.Start" /> + (s − <see cref="SoundHeader.PreSkip" />) / 48000, and
+    ///     the levels of packet k cover take times from Start + k × 0.02 s.
     /// </summary>
     public static class TakeSound
     {
@@ -103,6 +104,7 @@ namespace VRMR
             byte[] header = null;
             var chunks = new List<SoundIndex.Chunk>();
             var peaks = new List<byte>();
+            var rms = new List<byte>();
             while (fs.Position + 8 <= length)
             {
                 uint tag = r.ReadUInt32();
@@ -116,11 +118,27 @@ namespace VRMR
                     int count = r.ReadInt32();
                     if (first >= 0 && count > 0 && first + count <= MaxPackets && 12 + 3L * count <= len)
                     {
-                        fs.Position = at + 12 + 2L * count;
-                        byte[] p = r.ReadBytes(count);
-                        while (peaks.Count < first + count) peaks.Add(0);
-                        for (int k = 0; k < count; k++) peaks[(int)(first + k)] = p[k];
-                        chunks.Add(new SoundIndex.Chunk(at, len, first, count));
+                        long bytes = 0;
+                        for (int k = 0; k < count; k++) bytes += r.ReadUInt16();
+                        int tables = SoundPayload.Tables(len, count, bytes);
+                        if (tables > 0)
+                        {
+                            byte[] p = r.ReadBytes(count);
+                            byte[] q = tables > 1 ? r.ReadBytes(count) : null;
+                            while (peaks.Count < first + count)
+                            {
+                                peaks.Add(0);
+                                rms.Add(0);
+                            }
+
+                            for (int k = 0; k < count; k++)
+                            {
+                                peaks[(int)(first + k)] = p[k];
+                                rms[(int)(first + k)] = q?[k] ?? (byte)(p[k] / 2);
+                            }
+
+                            chunks.Add(new SoundIndex.Chunk(at, len, first, count));
+                        }
                     }
                 }
 
@@ -129,28 +147,38 @@ namespace VRMR
 
             if (header == null || chunks.Count == 0) return null;
             chunks.Sort((a, b) => a.First.CompareTo(b.First));
-            return new SoundIndex(path, length, written, header, chunks, peaks.ToArray());
+            return new SoundIndex(path, length, written, header, chunks, peaks.ToArray(), rms.ToArray());
         }
 
         /// <summary>
-        ///     The loudest sample (0..1) in each <paramref name="step" /> seconds of take time, from the packets' peaks
-        ///     (nothing is decoded).
+        ///     The loudest sample and the RMS level (0..1) in each <paramref name="step" /> seconds of take time, from the
+        ///     packets' levels (nothing is decoded).
         /// </summary>
-        public static float[] Peaks(SoundIndex index, double step)
+        public static SoundEnvelope Envelope(SoundIndex index, double step)
         {
             double d = PacketSeconds, start = Math.Max(0, index.Header?.Start ?? 0);
-            float[] peaks = new float[(int)Math.Ceiling((start + index.Peaks.Length * d) / step - 1e-9)];
+            int n = (int)Math.Ceiling((start + index.Peaks.Length * d) / step - 1e-9);
+            float[] peaks = new float[n], rms = new float[n];
+            double[] energy = new double[n];
+            int[] packets = new int[n];
             for (int k = 0; k < index.Peaks.Length; k++)
             {
-                if (index.Peaks[k] == 0) continue;
-                float v = index.Peaks[k] / 255f;
                 int j0 = (int)Math.Floor((start + k * d) / step + 1e-9);
-                if (j0 >= peaks.Length) break;
-                int j1 = Math.Min(peaks.Length - 1, (int)Math.Ceiling((start + (k + 1) * d) / step - 1e-9) - 1);
-                for (int j = j0; j <= j1; j++) peaks[j] = Math.Max(peaks[j], v);
+                if (j0 >= n) break;
+                int j1 = Math.Min(n - 1, (int)Math.Ceiling((start + (k + 1) * d) / step - 1e-9) - 1);
+                float p = index.Peaks[k] / 255f, q = index.Rms[k] / 255f;
+                for (int j = j0; j <= j1; j++)
+                {
+                    peaks[j] = Math.Max(peaks[j], p);
+                    energy[j] += q * q;
+                    packets[j]++;
+                }
             }
 
-            return peaks;
+            for (int j = 0; j < n; j++)
+                if (packets[j] > 0)
+                    rms[j] = (float)Math.Sqrt(energy[j] / packets[j]);
+            return new SoundEnvelope(step, peaks, rms);
         }
 
         /// <summary>
@@ -170,7 +198,7 @@ namespace VRMR
                 for (int k = 0; k < pending.Packets.Count; k++)
                 {
                     if (chunk.Count == SavedChunkPackets) chunk.WriteTo(w);
-                    chunk.Add(k, pending.Packets[k], pending.Peaks[k]);
+                    chunk.Add(k, pending.Packets[k], pending.Peaks[k], pending.Rms[k]);
                 }
 
                 chunk.WriteTo(w);
@@ -191,7 +219,7 @@ namespace VRMR
                     long n = payload.First + k;
                     if (n < next) continue;
                     if (chunk.Count == SavedChunkPackets || (chunk.Count > 0 && n != next)) chunk.WriteTo(w);
-                    chunk.Add(n, payload.Packet(k), payload.Peak(k));
+                    chunk.Add(n, payload.Packet(k), payload.Peak(k), payload.Rms(k));
                     next = n + 1;
                 }
             }
@@ -263,11 +291,11 @@ namespace VRMR
         }
     }
 
-    /// <summary>Where a take file's sound is: its header, its packet chunks and the peak of every packet.</summary>
+    /// <summary>Where a take file's sound is: its header, its packet chunks and the levels of every packet.</summary>
     public sealed class SoundIndex
     {
         internal SoundIndex(string path, long length, DateTime written, byte[] headerJson, List<Chunk> chunks,
-            byte[] peaks)
+            byte[] peaks, byte[] rms)
         {
             Path = path;
             Length = length;
@@ -276,6 +304,7 @@ namespace VRMR
             Header = SoundHeader.Parse(headerJson);
             Chunks = chunks;
             Peaks = peaks;
+            Rms = rms;
         }
 
         public string Path { get; }
@@ -292,6 +321,9 @@ namespace VRMR
 
         /// <summary>The peak of every packet (0..255), by packet index.</summary>
         public byte[] Peaks { get; }
+
+        /// <summary>The RMS level of every packet (0..255), by packet index.</summary>
+        public byte[] Rms { get; }
 
         /// <summary>This build decodes the sound (a newer one may store it differently).</summary>
         public bool Readable => Header?.Readable == true;
@@ -330,19 +362,31 @@ namespace VRMR
     {
         readonly byte[] _data;
         readonly int[] _offsets;
+        readonly int _tables;
 
-        SoundPayload(byte[] data, long first, int count)
+        SoundPayload(byte[] data, long first, int count, int tables)
         {
             _data = data;
             First = first;
             Count = count;
+            _tables = tables;
             _offsets = new int[count + 1];
-            _offsets[0] = 12 + 3 * count;
+            _offsets[0] = 12 + (2 + tables) * count;
             for (int k = 0; k < count; k++) _offsets[k + 1] = _offsets[k] + BitConverter.ToUInt16(data, 12 + 2 * k);
         }
 
         public long First { get; }
         public int Count { get; }
+
+        /// <summary>
+        ///     The bytes per packet after the lengths in a chunk of <paramref name="length" /> bytes whose packets hold
+        ///     <paramref name="packetBytes" />: 1 (peaks), 2 (peaks and RMS) or more; 0 when the sizes do not add up.
+        /// </summary>
+        public static int Tables(int length, int count, long packetBytes)
+        {
+            long rest = length - 12 - 2L * count - packetBytes;
+            return rest >= count && rest % count == 0 ? (int)(rest / count) : 0;
+        }
 
         /// <summary>The chunk's payload, or null when the file no longer holds that chunk there.</summary>
         public static SoundPayload Read(FileStream fs, SoundIndex.Chunk c)
@@ -352,8 +396,10 @@ namespace VRMR
             fs.Position = c.Offset;
             fs.ReadExactly(data);
             if (BitConverter.ToInt64(data, 0) != c.First || BitConverter.ToInt32(data, 8) != c.Count) return null;
-            var p = new SoundPayload(data, c.First, c.Count);
-            return p._offsets[c.Count] <= c.Length ? p : null;
+            long bytes = 0;
+            for (int k = 0; k < c.Count; k++) bytes += BitConverter.ToUInt16(data, 12 + 2 * k);
+            int tables = Tables(c.Length, c.Count, bytes);
+            return tables > 0 ? new SoundPayload(data, c.First, c.Count, tables) : null;
         }
 
         public ReadOnlySpan<byte> Packet(int k)
@@ -365,6 +411,11 @@ namespace VRMR
         {
             return _data[12 + 2 * Count + k];
         }
+
+        public byte Rms(int k)
+        {
+            return _tables > 1 ? _data[12 + 3 * Count + k] : (byte)(Peak(k) / 2);
+        }
     }
 
     /// <summary>Collects consecutive packets into one <c>AUDP</c> chunk.</summary>
@@ -373,16 +424,18 @@ namespace VRMR
         readonly MemoryStream _data = new();
         readonly List<ushort> _lengths = new();
         readonly List<byte> _peaks = new();
+        readonly List<byte> _rms = new();
 
         public long First { get; private set; }
         public int Count => _lengths.Count;
 
         /// <summary>Adds packet <paramref name="index" />, which follows the ones already added.</summary>
-        public void Add(long index, ReadOnlySpan<byte> packet, byte peak)
+        public void Add(long index, ReadOnlySpan<byte> packet, byte peak, byte rms)
         {
             if (Count == 0) First = index;
             _lengths.Add((ushort)packet.Length);
             _peaks.Add(peak);
+            _rms.Add(rms);
             _data.Write(packet);
         }
 
@@ -391,14 +444,16 @@ namespace VRMR
         {
             if (Count == 0) return;
             w.Write(TakeSound.AUDP);
-            w.Write(12 + 3 * Count + (int)_data.Length);
+            w.Write(12 + 4 * Count + (int)_data.Length);
             w.Write(First);
             w.Write(Count);
             foreach (ushort l in _lengths) w.Write(l);
             foreach (byte p in _peaks) w.Write(p);
+            foreach (byte q in _rms) w.Write(q);
             w.Write(_data.GetBuffer(), 0, (int)_data.Length);
             _lengths.Clear();
             _peaks.Clear();
+            _rms.Clear();
             _data.SetLength(0);
         }
     }
@@ -409,8 +464,8 @@ namespace VRMR
         /// <summary>The sound's header, before its first packet.</summary>
         void DefineSound(SoundHeader header);
 
-        /// <summary>The next packet and the loudest sample (0..255) of its input.</summary>
-        void AppendSound(ReadOnlySpan<byte> packet, byte peak);
+        /// <summary>The next packet with the loudest sample and the RMS level (0..255) of its input.</summary>
+        void AppendSound(ReadOnlySpan<byte> packet, byte peak, byte rms);
     }
 
     /// <summary>A take's sound held in memory, such as a sound file about to be embedded in its take.</summary>
@@ -419,16 +474,18 @@ namespace VRMR
         public SoundHeader Header { get; private set; }
         public List<byte[]> Packets { get; } = new();
         public List<byte> Peaks { get; } = new();
+        public List<byte> Rms { get; } = new();
 
         public void DefineSound(SoundHeader header)
         {
             Header = header;
         }
 
-        public void AppendSound(ReadOnlySpan<byte> packet, byte peak)
+        public void AppendSound(ReadOnlySpan<byte> packet, byte peak, byte rms)
         {
             Packets.Add(packet.ToArray());
             Peaks.Add(peak);
+            Rms.Add(rms);
         }
     }
 }

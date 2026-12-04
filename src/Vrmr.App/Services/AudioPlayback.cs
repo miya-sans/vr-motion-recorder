@@ -23,7 +23,6 @@ namespace VRMR.App.Services
             _settings = settings;
             session.TakeChanged += Open;
             session.FileMoved += (_, _) => Open();
-            session.SoundChanged += Open;
             clock.PlayheadChanged += Follow;
             clock.StateChanged += Follow;
             settings.Changed += what =>

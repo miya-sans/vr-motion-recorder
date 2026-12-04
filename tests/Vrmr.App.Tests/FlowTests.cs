@@ -126,10 +126,19 @@ namespace VRMR.App.Tests
                 Assert.True(s.Shell.Takes.HasAudio);
                 Assert.True(s.Shell.Takes.Inspector.HasAudio);
                 var timeline = s.Window.TimelineView.Model;
-                Assert.True(await HeadlessUi.WaitForAsync(() => timeline.Data?.AudioPeaks != null));
-                float[] peaks = timeline.Data.AudioPeaks;
+                Assert.True(await HeadlessUi.WaitForAsync(() => timeline.Data?.Audio != null));
+                float[] peaks = timeline.Data.Audio.Peak;
                 Assert.Equal(0f, peaks[(int)(0.5 / timeline.Data.AudioStep)]);
                 Assert.Equal(0.5f, peaks[(int)(1.5 / timeline.Data.AudioStep)], 3);
+                Assert.Equal(0.5f, timeline.Data.Audio.Rms[(int)(1.5 / timeline.Data.AudioStep)], 3);
+                Assert.Equal(2f, timeline.Data.AudioScale, 3);
+                // 4 s fit the timeline: the decoded samples are drawn
+                Assert.True(await HeadlessUi.WaitForAsync(() => timeline.AudioDetail != null), "no decoded waveform");
+                var detail = timeline.AudioDetail;
+                int Column(double t) => (int)((t - detail.Start) / (detail.End - detail.Start) * detail.Max.Length);
+                Assert.Equal(0f, detail.Max[Column(0.5)]);
+                Assert.Equal(0.5f, detail.Max[Column(1.5)], 3);
+                Assert.Equal(0.5f, detail.Min[Column(1.5)], 3);
                 Assert.NotNull(HeadlessUi.Capture(s.Window, "05-take-sound"));
 
                 var clip = s.Host.Session.Clip;
@@ -143,7 +152,7 @@ namespace VRMR.App.Tests
         }
 
         [Fact]
-        public async Task RemovingTheSoundOfTheOpenTakeClearsItsWaveformAndPlayback()
+        public async Task SplittingTheSoundSavesAMotionCopyAndAWavFileAndKeepsTheTake()
         {
             await HeadlessUi.RunAsync(async () =>
             {
@@ -153,39 +162,53 @@ namespace VRMR.App.Tests
                     path = s.Shell.Library.Items[0].Path;
                     var take = RecordingIO.Load(path);
                     var packets = new SoundPackets();
-                    using (var encoder = new TakeSoundEncoder(TakeSound.Rate, packets, "test"))
-                    {
-                        float[] tone = new float[2 * 2 * TakeSound.Rate];
-                        for (int i = 0; i < tone.Length; i++)
-                            tone[i] = 0.5f * MathF.Sin(2 * MathF.PI * 440 * (i / 2) / TakeSound.Rate);
-                        encoder.Write(tone);
-                    }
-
+                    using (var encoder = new TakeSoundEncoder(TakeSound.Rate, packets, "test")) encoder.Write(Beat(2));
                     take.PendingSound = packets;
                     RecordingIO.Save(take, path);
                 });
                 var library = s.Shell.Library;
                 var timeline = s.Window.TimelineView.Model;
                 Assert.True(s.Shell.Takes.HasAudio);
-                Assert.True(await HeadlessUi.WaitForAsync(() => library.Items[0].HasSound && timeline.Data?.AudioPeaks != null));
+                Assert.True(await HeadlessUi.WaitForAsync(() =>
+                    library.Items[0].HasSound && timeline.AudioDetail != null));
                 Assert.NotNull(HeadlessUi.Capture(s.Window, "05-take-sound-in-library"));
+                s.Host.Session.Take.Notes = "unsaved note";
 
-                string asked = null;
-                library.ConfirmRemoveSound = name =>
+                string suggested = null, copy = null;
+                library.PickCopyPath = (name, folder) =>
                 {
-                    asked = name;
-                    return Task.FromResult(true);
+                    suggested = name;
+                    copy = System.IO.Path.Combine(folder, name);
+                    return Task.FromResult(copy);
                 };
-                await library.RemoveSoundCommand.ExecuteAsync(library.Items[0]);
+                await library.SplitSoundCommand.ExecuteAsync(library.Items[0]);
 
-                Assert.Equal("Flow take", asked);
-                Assert.False(s.Shell.Takes.HasAudio);
-                Assert.Null(TakeSound.Scan(path));
-                Assert.True(await HeadlessUi.WaitForAsync(() => timeline.Data != null && timeline.Data.AudioPeaks == null),
-                    "the waveform stayed");
-                Assert.True(await HeadlessUi.WaitForAsync(() => !library.Items[0].HasSound), "the library still lists sound");
+                Assert.Equal(System.IO.Path.GetFileNameWithoutExtension(path) + " (split).vrmr", suggested);
+                Assert.Null(TakeSound.Scan(copy));
+                Assert.True(System.IO.File.Exists(TakeAudio.PathFor(copy)));
+                var saved = RecordingIO.Load(copy);
+                Assert.Equal(System.IO.Path.GetFileNameWithoutExtension(copy), saved.Name);
+                Assert.Equal("unsaved note", saved.Notes);
+                Assert.True(TakeSound.Scan(path).Readable);
+                Assert.True(s.Shell.Takes.HasAudio);
                 Assert.Equal(path, s.Host.Session.Take.FilePath);
+                Assert.True(await HeadlessUi.WaitForAsync(() => library.Items.Count(i => !i.IsPart) == 2),
+                    "the copy is not listed");
+                Assert.All(library.Items, i => Assert.True(i.HasSound));
             });
+        }
+
+        /// <summary>Interleaved stereo at 48 kHz: a 440 Hz note struck every half second, fading.</summary>
+        static float[] Beat(double seconds)
+        {
+            float[] s = new float[2 * (int)(seconds * TakeSound.Rate)];
+            for (int i = 0; i < s.Length / 2; i++)
+            {
+                double t = (double)i / TakeSound.Rate;
+                s[2 * i] = s[2 * i + 1] = (float)(0.5 * Math.Sin(2 * Math.PI * 440 * t) * Math.Exp(-(t % 0.5) * 8));
+            }
+
+            return s;
         }
 
         [Theory]

@@ -585,9 +585,9 @@ namespace VRMR
             lock (_lock) _soundHeader = json;
         }
 
-        public void AppendSound(ReadOnlySpan<byte> packet, byte peak)
+        public void AppendSound(ReadOnlySpan<byte> packet, byte peak, byte rms)
         {
-            lock (_lock) _sound.Add(_soundNext++, packet, peak);
+            lock (_lock) _sound.Add(_soundNext++, packet, peak, rms);
         }
 
         void Loop()

@@ -141,18 +141,30 @@ namespace VRMR.Tests
         }
 
         [Fact]
-        public void RemovingTheSoundKeepsTheMotion()
+        public void SplittingTheSoundLeavesAMotionCopyAndAWavFileBesideIt()
         {
             using var tmp = new TempDir();
             string path = Record(tmp, TakeSound.Rate, Bursts(TakeSound.Rate, 2.5, BurstTimes));
             Assert.True(RecordingIO.ReadSummary(path).HasSound);
 
-            TakeAudio.RemoveSound(path);
+            string copy = tmp.File("split.vrmr");
+            string wav = TakeAudio.SplitSound(RecordingIO.Load(path), copy);
 
-            Assert.False(RecordingIO.ReadSummary(path).HasSound);
-            Assert.Null(TakeSound.Scan(path));
-            Assert.Null(TakeAudio.Find(RecordingIO.Load(path)));
-            Assert.Equal(100, RecordingIO.Load(path).Params.Single(p => p.Name == "Volume").Count);
+            Assert.Equal(tmp.File("split.wav"), wav);
+            Assert.False(RecordingIO.ReadSummary(copy).HasSound);
+            var motion = RecordingIO.Load(copy);
+            Assert.Equal("split", motion.Name);
+            Assert.Equal(100, motion.Params.Single(p => p.Name == "Volume").Count);
+            Assert.Equal(wav, TakeAudio.Find(motion)); // played with the copy, as a sound file of the same name
+            using (var sound = WavFile.Open(wav))
+                Assert.InRange((double)sound.Frames / sound.Rate, 2.5, 2.55);
+            AssertOnsets(ReadAll(wav), BurstTimes);
+            Assert.True(TakeSound.Scan(path).Readable);
+
+            // a take whose sound is a WAV file already: the file is copied as it is
+            string again = tmp.File("again.vrmr");
+            Assert.Equal(tmp.File("again.wav"), TakeAudio.SplitSound(motion, again));
+            Assert.Equal(File.ReadAllBytes(wav), File.ReadAllBytes(tmp.File("again.wav")));
         }
 
         [Fact]
@@ -196,21 +208,58 @@ namespace VRMR.Tests
         }
 
         [Fact]
-        public void PeaksComeFromThePacketsWithoutDecoding()
+        public void LevelsComeFromThePacketsWithoutDecoding()
         {
             using var tmp = new TempDir();
             string path = Record(tmp, TakeSound.Rate, Bursts(TakeSound.Rate, 2.5, BurstTimes));
 
-            float[] fine = TakeAudio.Peaks(path, TakeSound.PacketSeconds);
-            Assert.Equal(126, fine.Length);
-            Assert.InRange(fine[25], 0.45f, 0.51f);
-            Assert.InRange(fine[26], 0.45f, 0.51f);
-            Assert.Equal(0f, fine[24]);
-            Assert.Equal(0f, fine[28]);
-            float[] coarse = TakeAudio.Peaks(path, 0.1);
-            Assert.Equal(26, coarse.Length);
+            var fine = TakeAudio.Envelope(path, TakeSound.PacketSeconds);
+            Assert.Equal(126, fine.Peak.Length);
+            Assert.InRange(fine.Peak[25], 0.45f, 0.51f);
+            Assert.InRange(fine.Peak[26], 0.45f, 0.51f);
+            Assert.InRange(fine.Rms[26], 0.34f, 0.37f); // a full packet of the burst: 0.5 / √2
+            Assert.Equal(0f, fine.Peak[24]);
+            Assert.Equal(0f, fine.Rms[28]);
+            var coarse = TakeAudio.Envelope(path, 0.1);
+            Assert.Equal(26, coarse.Peak.Length);
             Assert.Equal(Enumerable.Range(0, 26).Select(j => j is 5 or 12 or 20),
-                coarse.Select(v => v > 0.4f));
+                coarse.Peak.Select(v => v > 0.4f));
+        }
+
+        [Fact]
+        public void DetailFollowsTheDecodedSamples()
+        {
+            using var tmp = new TempDir();
+            string path = Record(tmp, TakeSound.Rate, Bursts(TakeSound.Rate, 2.5, BurstTimes));
+
+            var detail = TakeAudio.Detail(path, 0.4, 0.6, 100, null);
+            Assert.Equal(0f, detail.Max[10], 2); // 0.42 s: before the burst
+            Assert.InRange(detail.Max[60], 0.45f, 0.52f); // 0.52 s: in it, a whole period per column
+            Assert.InRange(detail.Min[60], -0.52f, -0.45f);
+            Assert.InRange(detail.Rms[60], 0.33f, 0.38f);
+            Assert.Null(TakeAudio.Detail(path, 0.4, 0.6, 100, () => true));
+        }
+
+        [Fact]
+        public void ChunksWithoutTheRmsTableReadWithHalfThePeak()
+        {
+            using var tmp = new TempDir();
+            string path = tmp.File("first.vrmr");
+            using (var w = new BinaryWriter(File.Create(path)))
+            {
+                RecordingIO.WriteHeader(w);
+                RecordingIO.WriteJsonChunk(w, TakeSound.AUDH, new SoundHeader { PreSkip = 312 }.ToJson());
+                byte[] payload = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 2, 0, 10, 40, 7, 8, 9 };
+                RecordingIO.WriteChunk(w, TakeSound.AUDP, payload, payload.Length);
+                w.Write(RecordingIO.END);
+                w.Write(0);
+            }
+
+            Assert.Equal(new byte[] { 5, 20 }, TakeSound.Scan(path).Rms);
+            RecordingIO.Save(RecordingIO.Load(path), path);
+            var saved = TakeSound.Scan(path);
+            Assert.Equal(new byte[] { 10, 40 }, saved.Peaks);
+            Assert.Equal(new byte[] { 5, 20 }, saved.Rms);
         }
 
         [Fact]
@@ -264,8 +313,8 @@ namespace VRMR.Tests
             using (var writer = new RecordingWriter(new Recording { Name = "newer" }, path))
             {
                 writer.DefineSound(new SoundHeader { Codec = "flac" });
-                writer.AppendSound(packets[0], 10);
-                writer.AppendSound(packets[1], 20);
+                writer.AppendSound(packets[0], 10, 5);
+                writer.AppendSound(packets[1], 20, 15);
             }
 
             var take = RecordingIO.Load(path);
@@ -279,9 +328,11 @@ namespace VRMR.Tests
             Assert.False(saved.Readable);
             Assert.Equal(header, saved.HeaderJson);
             Assert.Equal(new byte[] { 10, 20 }, saved.Peaks);
+            Assert.Equal(new byte[] { 5, 15 }, saved.Rms);
             var c = saved.Chunks.Single();
             byte[] file = File.ReadAllBytes(path);
-            Assert.Equal(new byte[] { 3, 0, 2, 0, 10, 20, 1, 2, 3, 4, 5 }, file.AsSpan((int)c.Offset + 12, 11).ToArray());
+            Assert.Equal(new byte[] { 3, 0, 2, 0, 10, 20, 5, 15, 1, 2, 3, 4, 5 },
+                file.AsSpan((int)c.Offset + 12, 13).ToArray());
         }
     }
 }

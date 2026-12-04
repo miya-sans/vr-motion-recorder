@@ -53,7 +53,7 @@ A recording in progress is written chunk by chunk every 200 ms, with samples in 
 | `HAND` | Finger tracking: `i32 count`, then per sample `f64 time`, `u8 side`, 5 curls and 4 splays as `f32`, `u16 count` and that many `i16` values: SteamVR's 31-bone hand skeleton, quantised.                                                                                          |
 | `PCOL`, `SCOL`, `HCOL`, `FCOL` | Compressed parameter, pose, HUMR and finger samples: `u16 id` (parameter, stream, 0, or side), `i32 count`, `f64` last sample time, `i32` raw length, then a Brotli body of columns (see below). Up to 65536 samples per chunk (8192 HUMR frames, 16384 finger samples). |
 | `AUDH` | The take's sound, when it has one: JSON with `codec` ("opus"), `rate` (48000), `channels` (2), `frame` (960 samples), `preSkip`, `start`, `bitrate`, `sourceRate` and `source`. See [Sound](#sound). |
-| `AUDP` | Sound packets: `i64` index of the first packet, `i32 count`, `count × u16` packet lengths, `count × u8` peaks, then the packets. |
+| `AUDP` | Sound packets: `i64` index of the first packet, `i32 count`, `count × u16` packet lengths, `count × u8` peaks, `count × u8` RMS levels, then the packets. |
 | `EVNT` | JSON list of events, each `{ "t": seconds, "type": …, "text": … }`.                                                                                                                                                                                                              |
 | `END ` | Length 0. Marks a cleanly closed file.                                                                                                                                                                                                                                           |
 
@@ -127,12 +127,12 @@ Defined in `src/Vrmr.Model/Takes/TakeSound.cs` and recorded by `src/Vrmr.Capture
 
 - `AUDH` comes first, then `AUDP` chunks of consecutive packets. While recording, each 200 ms flush adds one `AUDP` chunk, so a crash keeps the sound up to the last flush. Saving regroups the packets into chunks of 500 (10 s) without decoding them.
 - Output sample s of the decoder is at take time `start + (s − preSkip) / 48000`. `start` is 0 for a recorded take, and `preSkip` is the encoder's lookahead (312). Each captured packet is placed by its time stamp on the take's clock: silence fills stretches where nothing played, and frames are added or dropped when the sound card's clock drifts more than 30 ms from it. `audioOffset` in the edits moves playback.
-- Peak k is the loudest input sample of packet k (0–255) and covers take times from `start + k × 0.02 s`. The timeline draws the waveform from the peaks without decoding.
+- Peak k is the loudest input sample of packet k and RMS level k its loudness (0–255 each); they cover take times from `start + k × 0.02 s`. The timeline draws the waveform from them without decoding, and decodes only the stretch it shows when zoomed in. Chunks without the RMS table (written before it was added: the sizes tell) read with half the peak.
 - A jump in playback decodes from 240 ms before the target.
 - Loading a take leaves the sound in the file. Saving copies it from the file being replaced as it is, so sound a build cannot decode survives. A take where nothing played keeps no sound.
 - Older readers skip both tags, but a build from before this change drops the sound when it saves an edited take.
 
-Takes recorded by earlier versions have their sound in a `.wav` next to them with the same name: 16-bit PCM, stereo, at the device's rate. The app still plays it. `vrmr compact` puts it inside the take and leaves the `.wav` to delete. Deleting a take from the library moves its `.wav` to the Recycle Bin with it.
+Takes recorded by earlier versions have their sound in a `.wav` next to them with the same name: 16-bit PCM, stereo, at the device's rate. The app still plays it. `vrmr compact` puts it inside the take and leaves the `.wav` to delete. **Split sound…** in the library writes a take in this form: a copy without sound inside it, and the sound decoded into a `.wav` of the same name (48 kHz). Deleting a take from the library moves its `.wav` to the Recycle Bin with it.
 
 ## Scene: `.vrmscene`
 

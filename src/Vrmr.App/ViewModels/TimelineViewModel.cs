@@ -38,10 +38,16 @@ namespace VRMR.App.ViewModels
         public List<TimelineLane> Lanes { get; } = new();
 
         /// <summary>
-        ///     The take's sound: the loudest sample (0..1) in each <see cref="AudioStep" /> seconds of its sound file, or
-        ///     null without one.
+        ///     The take's sound: the loudest sample and the RMS level (0..1) in each <see cref="AudioStep" /> seconds, or
+        ///     null without sound.
         /// </summary>
-        public float[] AudioPeaks { get; set; }
+        public SoundEnvelope Audio { get; set; }
+
+        /// <summary>The file holding the take's sound, decoded for the zoomed-in waveform; null without sound.</summary>
+        public string AudioPath { get; set; }
+
+        /// <summary>How much the waveform is enlarged so the take's loud passages fill the lane (1 to 8).</summary>
+        public float AudioScale { get; set; } = 1;
 
         public double AudioStep { get; } = 0.02;
 
@@ -117,7 +123,12 @@ namespace VRMR.App.ViewModels
             });
             d.FaceActivity = FaceActivityOf(r, d.FaceStep);
             string audio = TakeAudio.Find(r);
-            if (audio != null) d.AudioPeaks = TakeAudio.Peaks(audio, d.AudioStep);
+            d.Audio = audio != null ? TakeAudio.Envelope(audio, d.AudioStep) : null;
+            if (d.Audio != null)
+            {
+                d.AudioPath = audio;
+                d.AudioScale = ScaleOf(d.Audio.Peak);
+            }
             d.Gaps = TrackerGaps.For(r).ToList();
             var tl = VrcTimeline.For(r);
             d.NotTracking = tl.NotTracking().Select(s => new[] { s[0] - PoseBuilder.HoldLead, s[1] }).ToList();
@@ -164,6 +175,16 @@ namespace VRMR.App.ViewModels
 
             return d;
         }
+
+        /// <summary>The enlargement that brings the loudest peaks, all but the top 0.5 %, to the lane's edge.</summary>
+        static float ScaleOf(float[] peaks)
+        {
+            float[] loud = peaks.Where(p => p > 0).ToArray();
+            if (loud.Length == 0) return 1;
+            Array.Sort(loud);
+            float reference = loud[(int)(0.995 * (loud.Length - 1))];
+            return Math.Clamp(1 / reference, 1f, 8f);
+        }
     }
 
     /// <summary>
@@ -178,6 +199,8 @@ namespace VRMR.App.ViewModels
         readonly TakeSession _session;
         readonly IUiDispatcher _ui;
         int _dataRun;
+        volatile int _detailRun;
+        (double Start, double End, int Columns) _detailWanted;
         bool _dragMoved, _dragStart, _pickingPart;
         string _dragPart;
         IDisposable _gesture;
@@ -192,7 +215,6 @@ namespace VRMR.App.ViewModels
             _session.TakeChanged += OnTakeChanged;
             _session.ClipChanged += RebuildData;
             _session.ClipChanged += UpdateContacts;
-            _session.SoundChanged += RebuildData;
             _session.EditsChanged += what =>
             {
                 if (what == "trackerGaps" || what == "*" || what == "calibration" || what == "vrcChanges")
@@ -208,6 +230,9 @@ namespace VRMR.App.ViewModels
 
         public Recording Take => _session.Take;
         public TimelineData Data { get; private set; }
+
+        /// <summary>The sound decoded for the zoomed-in waveform (<see cref="RequestAudioDetail" />), or null.</summary>
+        public SoundDetail AudioDetail { get; private set; }
 
         /// <summary>The solved clip's foot contacts (the Feet lane), once they are worked out; empty until then.</summary>
         public IReadOnlyList<ContactSpan> Contacts { get; private set; } = Array.Empty<ContactSpan>();
@@ -269,10 +294,42 @@ namespace VRMR.App.ViewModels
             SelectionChanged?.Invoke();
         }
 
+        /// <summary>
+        ///     Asks for the sound between two times (seconds of the sound) decoded into <paramref name="columns" />
+        ///     columns; it arrives as <see cref="AudioDetail" /> with <see cref="Changed" />. Asked again while zooming or
+        ///     panning, only the last request is decoded.
+        /// </summary>
+        public void RequestAudioDetail(double start, double end, int columns)
+        {
+            string path = Data?.AudioPath;
+            if (path == null || (start, end, columns) == _detailWanted) return;
+            _detailWanted = (start, end, columns);
+            int run = ++_detailRun;
+            Task.Run(async () =>
+            {
+                await Task.Delay(40);
+                if (run != _detailRun) return;
+                SoundDetail detail = null;
+                try { detail = TakeAudio.Detail(path, start, end, columns, () => run != _detailRun); }
+                catch (Exception ex) { AppLog.Warn("Timeline sound: " + ex.Message); }
+
+                if (detail == null) return;
+                _ui.Post(() =>
+                {
+                    if (run != _detailRun) return;
+                    AudioDetail = detail;
+                    Changed?.Invoke();
+                });
+            });
+        }
+
         void RebuildData()
         {
             var take = Take;
             int run = ++_dataRun;
+            _detailRun++;
+            _detailWanted = default;
+            AudioDetail = null;
             if (take == null)
             {
                 Data = null;

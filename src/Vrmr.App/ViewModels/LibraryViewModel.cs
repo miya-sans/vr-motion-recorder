@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -158,8 +159,8 @@ namespace VRMR.App.ViewModels
         /// <summary>Asks the view to confirm removing a part of a take.</summary>
         public Func<string, Task<bool>> ConfirmRemovePart { get; set; }
 
-        /// <summary>Asks the view to confirm removing a take's sound.</summary>
-        public Func<string, Task<bool>> ConfirmRemoveSound { get; set; }
+        /// <summary>Asks the view where to save a copy: the suggested file name and folder; null when cancelled.</summary>
+        public Func<string, string, Task<string>> PickCopyPath { get; set; }
 
         /// <summary>Asks the view for a take file to open.</summary>
         public Func<Task<string>> PickFile { get; set; }
@@ -422,35 +423,45 @@ namespace VRMR.App.ViewModels
             }
         }
 
-        /// <summary>Removes a take's sound, so the take can be shared without it.</summary>
+        /// <summary>
+        ///     Splits a take's sound off: saves a copy with only the motion where the user picks, and the sound next to it
+        ///     as a WAV file of the same name. The take stays as it is.
+        /// </summary>
         [RelayCommand]
-        async Task RemoveSound(TakeItemViewModel item)
+        async Task SplitSound(TakeItemViewModel item)
         {
             item ??= Selected;
-            if (item == null || !item.HasSound) return;
-            if (ConfirmRemoveSound != null && !await ConfirmRemoveSound(item.Info.Name)) return;
+            if (item == null || !item.HasSound || PickCopyPath == null) return;
+            string path = await PickCopyPath(Path.GetFileNameWithoutExtension(item.Path) + " (split).vrmr",
+                Path.GetDirectoryName(item.Path));
+            if (path == null) return;
+            bool overwrites = File.Exists(path) && !SameFile(path, item.Path);
+            if (!overwrites && (File.Exists(path) || File.Exists(TakeAudio.PathFor(path))))
+            {
+                _host.Status.Notify("Pick another name for the copy: a file of that name is in the way.",
+                    StatusKind.Error);
+                return;
+            }
+
             try
             {
                 var take = _session.Take;
-                if (take?.FilePath != null &&
-                    string.Equals(take.FilePath, item.Path, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!await _session.RemoveSoundAsync()) return;
-                }
-                else
-                {
-                    await Task.Run(() => TakeAudio.RemoveSound(item.Path));
-                    FileActions.Recycle(TakeAudio.PathFor(item.Path));
-                }
-
+                var open = take?.FilePath != null && SameFile(take.FilePath, item.Path) ? take.ForFile() : null;
+                string sound = await Task.Run(() => TakeAudio.SplitSound(open ?? RecordingIO.Load(item.Path), path));
                 _library.Refresh();
-                _host.Status.Info($"Removed the sound from {item.Info.Name}");
+                if (sound == null) _host.Status.Notify("The take has no sound to split off.", StatusKind.Error);
+                else _host.Status.Info($"Saved {Path.GetFileName(path)} and its sound {Path.GetFileName(sound)}");
             }
             catch (Exception ex)
             {
-                AppLog.Error("Remove sound: " + ex);
-                _host.Status.Notify($"Could not remove the sound: {ex.Message}", StatusKind.Error);
+                AppLog.Error("Split sound: " + ex);
+                _host.Status.Notify($"Could not split the sound off: {ex.Message}", StatusKind.Error);
             }
+        }
+
+        static bool SameFile(string a, string b)
+        {
+            return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Selects the next or previous take in the list (keyboard).</summary>

@@ -14,8 +14,8 @@ namespace VRMR
     public static class TakeAudio
     {
         static readonly Lock CacheLock = new();
-        static string _peaksKey;
-        static float[] _peaks;
+        static SoundEnvelope _envelope;
+        static string _envelopeKey;
 
         /// <summary>The .wav sound file an earlier version kept next to a take file (it may not exist).</summary>
         public static string PathFor(string takePath)
@@ -47,11 +47,11 @@ namespace VRMR
         }
 
         /// <summary>
-        ///     The loudest sample (0..1) in each <paramref name="step" /> seconds of the sound in a file
-        ///     <see cref="Find" /> returned, or null when it cannot be read. The last file's peaks are kept, so a take's
+        ///     The loudest sample and the RMS level (0..1) in each <paramref name="step" /> seconds of the sound in a file
+        ///     <see cref="Find" /> returned, or null when it cannot be read. The last file's envelope is kept, so a take's
         ///     timeline asks again cheaply.
         /// </summary>
-        public static float[] Peaks(string path, double step)
+        public static SoundEnvelope Envelope(string path, double step)
         {
             try
             {
@@ -59,35 +59,77 @@ namespace VRMR
                 if (!info.Exists) return null;
                 string key = path + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks + "|" + step;
                 lock (CacheLock)
-                    if (key == _peaksKey)
-                        return _peaks;
-                float[] peaks;
+                    if (key == _envelopeKey)
+                        return _envelope;
+                SoundEnvelope envelope;
                 if (IsWav(path))
                 {
                     using var wav = WavFile.Open(path);
                     if (wav == null) return null;
-                    peaks = wav.Peaks(step);
+                    envelope = wav.Envelope(step);
                 }
                 else
                 {
                     var index = TakeSound.Scan(path);
                     if (index == null) return null;
-                    peaks = TakeSound.Peaks(index, step);
+                    envelope = TakeSound.Envelope(index, step);
                 }
 
                 lock (CacheLock)
                 {
-                    _peaksKey = key;
-                    _peaks = peaks;
+                    _envelopeKey = key;
+                    _envelope = envelope;
                 }
 
-                return peaks;
+                return envelope;
             }
             catch (Exception ex)
             {
                 AppLog.Warn("Reading the take's sound: " + ex.Message);
                 return null;
             }
+        }
+
+        /// <summary>
+        ///     Decodes the sound in a file <see cref="Find" /> returned between two times (seconds of the sound) into
+        ///     <paramref name="columns" /> columns, or returns null when it cannot be read or <paramref name="cancelled" />
+        ///     turns true.
+        /// </summary>
+        public static SoundDetail Detail(string path, double start, double end, int columns, Func<bool> cancelled)
+        {
+            if (columns <= 0 || end <= start) return null;
+            using var sound = Open(path);
+            if (sound == null) return null;
+            long f0 = (long)Math.Floor(start * sound.Rate), frames = Math.Max(1, (long)Math.Ceiling(end * sound.Rate) - f0);
+            float[] min = new float[columns], max = new float[columns], rms = new float[columns];
+            Array.Fill(min, float.MaxValue);
+            Array.Fill(max, float.MinValue);
+            double[] energy = new double[columns];
+            int[] count = new int[columns];
+            float[] block = new float[2 * 16384];
+            for (long f = 0; f < frames; f += block.Length / 2)
+            {
+                if (cancelled?.Invoke() == true) return null;
+                int n = (int)Math.Min(block.Length / 2, frames - f);
+                sound.Read(f0 + f, block, n);
+                for (int i = 0; i < n; i++)
+                {
+                    float v = (block[2 * i] + block[2 * i + 1]) / 2;
+                    int c = (int)((f + i) * columns / frames);
+                    min[c] = Math.Min(min[c], v);
+                    max[c] = Math.Max(max[c], v);
+                    energy[c] += v * v;
+                    count[c]++;
+                }
+            }
+
+            for (int c = 0; c < columns; c++)
+            {
+                if (count[c] == 0) min[c] = max[c] = 0;
+                else rms[c] = (float)Math.Sqrt(energy[c] / count[c]);
+            }
+
+            return new SoundDetail(start, end, min, max, rms);
         }
 
         /// <summary>
@@ -117,16 +159,48 @@ namespace VRMR
         }
 
         /// <summary>
-        ///     Saves a take file without the sound inside it, so it can be shared without it. Its .wav sound file, if any,
-        ///     is left to the caller.
+        ///     Splits a take's sound off, so the motion can be shared without it: saves a copy of the take without sound to
+        ///     <paramref name="path" />, named after it, and the sound next to it as a WAV file of the same name
+        ///     (<see cref="PathFor" />), which the app plays with the copy. The take stays as it is; the copy has its edits
+        ///     as they are in <paramref name="take" />. Returns the WAV file's path, or null when the take has no sound.
         /// </summary>
-        public static void RemoveSound(string takePath)
+        public static string SplitSound(Recording take, string path)
         {
-            var take = RecordingIO.Load(takePath);
-            take.DropSound = true;
-            RecordingIO.Save(take, takePath);
+            string sound = Find(take), wav = PathFor(path);
+            if (sound == null) return null;
+            string tmp = wav + ".tmp";
+            if (IsWav(sound)) File.Copy(sound, tmp, true);
+            else
+            {
+                using var source = Open(sound) ?? throw new InvalidDataException("The take's sound cannot be read.");
+                using var w = new WavWriter(tmp, source.Rate, 2);
+                float[] block = new float[2 * 16384];
+                for (long f = 0; f < source.Frames; f += block.Length / 2)
+                {
+                    int n = (int)Math.Min(block.Length / 2, source.Frames - f);
+                    source.Read(f, block, n);
+                    w.Write(block.AsSpan(0, 2 * n));
+                }
+            }
+
+            File.Move(tmp, wav, true);
+            var copy = take.WithEdits(take.Edits);
+            copy.DropSound = true;
+            copy.PendingSound = null;
+            copy.Name = Path.GetFileNameWithoutExtension(path);
+            RecordingIO.Save(copy, path);
+            return wav;
         }
     }
+
+    /// <summary>A sound's outline: per <see cref="Step" /> seconds its loudest sample and its RMS level (0..1).</summary>
+    public sealed record SoundEnvelope(double Step, float[] Peak, float[] Rms);
+
+    /// <summary>
+    ///     A stretch of sound decoded for drawing, from <see cref="Start" /> to <see cref="End" /> (seconds of the sound):
+    ///     per column the lowest and highest sample of left and right mixed, and the RMS level.
+    /// </summary>
+    public sealed record SoundDetail(double Start, double End, float[] Min, float[] Max, float[] Rms);
 
     /// <summary>Receives a take's sound as interleaved stereo samples in -1..1.</summary>
     public interface ISoundSink : IDisposable
@@ -410,11 +484,13 @@ namespace VRMR
                 : BinaryPrimitives.ReadInt16LittleEndian(src.AsSpan(offset)) / 32768f;
         }
 
-        /// <summary>The loudest sample (0..1) in each <paramref name="step" /> seconds.</summary>
-        public float[] Peaks(double step)
+        /// <summary>The loudest sample and the RMS level (0..1) in each <paramref name="step" /> seconds.</summary>
+        public SoundEnvelope Envelope(double step)
         {
             int per = Math.Max(1, (int)Math.Round(step * Rate));
-            float[] peaks = new float[(int)((Frames + per - 1) / per)];
+            int steps = (int)((Frames + per - 1) / per);
+            float[] peaks = new float[steps], rms = new float[steps];
+            double[] energy = new double[steps];
             float[] block = new float[per * 2 * Math.Max(1, 8192 / per)];
             int blockFrames = block.Length / 2;
             for (long f = 0; f < Frames; f += blockFrames)
@@ -423,13 +499,17 @@ namespace VRMR
                 int n = (int)Math.Min(blockFrames, Frames - f);
                 for (int i = 0; i < n; i++)
                 {
-                    float a = Math.Max(Math.Abs(block[2 * i]), Math.Abs(block[2 * i + 1]));
+                    float l = block[2 * i], r = block[2 * i + 1];
+                    float a = Math.Max(Math.Abs(l), Math.Abs(r));
                     long k = (f + i) / per;
                     if (a > peaks[k]) peaks[k] = Math.Min(1f, a);
+                    energy[k] += (l * l + r * r) / 2;
                 }
             }
 
-            return peaks;
+            for (int k = 0; k < steps; k++)
+                rms[k] = (float)Math.Sqrt(energy[k] / Math.Min(per, Frames - (long)k * per));
+            return new SoundEnvelope(step, peaks, rms);
         }
     }
 }

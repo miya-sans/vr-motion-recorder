@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace VRMR.Tests
@@ -211,7 +212,7 @@ namespace VRMR.Tests
         }
 
         [Fact]
-        public void PeaksHoldTheLoudestSampleOfEachStep()
+        public void EnvelopeHoldsTheLoudestSampleAndTheRmsOfEachStep()
         {
             using var tmp = new TempDir();
             string path = tmp.File("peaks.wav");
@@ -222,11 +223,9 @@ namespace VRMR.Tests
                 w.Write(new[] { 0f, 0.75f });
             }
 
-            float[] peaks = TakeAudio.Peaks(path, 0.1);
-            Assert.Equal(3, peaks.Length);
-            Assert.Equal(0.25f, peaks[0], 3);
-            Assert.Equal(0f, peaks[1]);
-            Assert.Equal(0.75f, peaks[2], 3);
+            var envelope = TakeAudio.Envelope(path, 0.1);
+            Assert.Equal(new[] { 0.25f, 0f, 0.75f }, envelope.Peak.Select(v => MathF.Round(v, 3)));
+            Assert.Equal(new[] { 0.25f, 0f, 0.53f }, envelope.Rms.Select(v => MathF.Round(v, 2)));
         }
 
         [Fact]

@@ -102,8 +102,8 @@
                 <MenuItem Header="Rename"
                           Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RenameCommand}"
                           CommandParameter="{Binding}" />
-                <MenuItem Header="Remove sound…" IsVisible="{Binding HasSound}"
-                          Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).RemoveSoundCommand}"
+                <MenuItem Header="Split sound…" IsVisible="{Binding HasSound}"
+                          Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).SplitSoundCommand}"
                           CommandParameter="{Binding}" />
                 <MenuItem Header="Remove part…" IsVisible="{Binding IsPart}"
                           Command="{Binding $parent[ListBox].((vm:LibraryViewModel)DataContext).DeleteCommand}"

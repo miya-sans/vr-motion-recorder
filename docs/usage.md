@@ -48,7 +48,9 @@ The slider sets the recording volume. While the menu is open, the meter above it
 
 In a take with sound, the **Audio** lane on the timeline shows its waveform, and the sound plays with the take. The speaker button in the transport mutes it. Other playback speeds play the sound faster or slower. Headsets play sound a little late, wireless ones by up to about 0.3 s. Use **Sound timing** in the Take inspector to delay the sound until the dance matches the beat.
 
-In the library a speaker icon marks a take with sound. **Remove sound…** in the take's context menu saves it without its sound, for example before sharing it. The sound cannot be brought back.
+The Audio lane draws the loudest samples faintly and the loudness solid, scaled so the loud passages fill the lane, and grows when the timeline is taller. Zoomed in to about 20 s across the timeline, it draws the sound's own samples, so the beats can be lined up exactly.
+
+In the library a speaker icon marks a take with sound. **Split sound…** in the take's context menu saves a copy with only the motion, and the sound beside it as a WAV file of the same name, for example to share the motion without the sound. The app plays the two together; the take itself stays as it is.
 
 ### Optional VRChat inputs
 
