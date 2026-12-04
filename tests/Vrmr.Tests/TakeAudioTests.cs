@@ -83,7 +83,7 @@ namespace VRMR.Tests
             using var tmp = new TempDir();
             string path = tmp.File("take.wav");
             const double start = 100;
-            using (var w = new TakeAudioWriter(path, Rate, start))
+            using (var w = new TakeAudioWriter(new WavWriter(path, Rate, 2), start))
             {
                 // the first packet starts 0.2 s into the take: silence before it
                 w.Write(Tone(100, 0.5f), 100, start + 0.2, false);
@@ -106,7 +106,7 @@ namespace VRMR.Tests
             using var tmp = new TempDir();
             string path = tmp.File("early.wav");
             const double start = 10;
-            using (var w = new TakeAudioWriter(path, Rate, start))
+            using (var w = new TakeAudioWriter(new WavWriter(path, Rate, 2), start))
                 w.Write(Tone(100, 0.5f), 100, start - 0.04, false);
             using var wav = WavFile.Open(path);
             Assert.Equal(60, wav.Frames);
@@ -117,7 +117,7 @@ namespace VRMR.Tests
         {
             using var tmp = new TempDir();
             string path = tmp.File("drift.wav");
-            using (var w = new TakeAudioWriter(path, Rate, 0))
+            using (var w = new TakeAudioWriter(new WavWriter(path, Rate, 2), 0))
             {
                 w.Write(Tone(100, 0.5f), 100, 0, false);
                 // 5 ms late: within the tolerance, written straight after
@@ -149,7 +149,7 @@ namespace VRMR.Tests
             string path = tmp.File("sim.wav");
             var random = new Random(7);
             float[] buffer = new float[2 * packet];
-            using (var w = new TakeAudioWriter(path, rate, start))
+            using (var w = new TakeAudioWriter(new WavWriter(path, rate, 2), start))
                 for (long k = 0; ; k += packet)
                 {
                     double t = k / (rate * cardSpeed);
@@ -185,7 +185,7 @@ namespace VRMR.Tests
         public void SilentPacketsAndZeroGainAreNotAudible()
         {
             using var tmp = new TempDir();
-            using var w = new TakeAudioWriter(tmp.File("quiet.wav"), Rate, 0) { Gain = 1 };
+            using var w = new TakeAudioWriter(new WavWriter(tmp.File("quiet.wav"), Rate, 2), 0) { Gain = 1 };
             w.Write(Tone(100, 0.5f), 100, 0, true);
             w.Write(Tone(100, 0f), 100, 0.1, false);
             Assert.False(w.Audible);

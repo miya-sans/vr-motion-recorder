@@ -138,7 +138,8 @@ The live view can overlay the HUMR skeleton by estimating the mapping from VRCha
 | OSC receive   | Parameter and pose messages, parsed without allocations           | above normal |
 | VRChat log    | Follows the log for calibration, avatar and HUMR lines            | normal       |
 | Take writer   | Flushes the take to disk while recording                          | below normal |
-| Audio capture | Loopback sound of a device or program into the take's WAV        | above normal |
+| Audio capture | Loopback sound of a device or program, placed on the take's clock | above normal |
+| Sound encoder | Encodes the captured sound to Opus packets for the take writer    | normal       |
 | Audio playback | The open take's sound, following the playhead                    | normal       |
 | Solve workers | Take and scene solves, cancellable                                | below normal |
 | UI            | View-model updates, input and rendering                           | normal       |

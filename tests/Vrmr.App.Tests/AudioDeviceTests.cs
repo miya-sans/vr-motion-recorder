@@ -58,7 +58,7 @@ namespace VRMR.App.Tests
             recorder.StopRecording();
 
             Assert.Null(problem);
-            var onsets = Onsets(TakeAudio.PathFor(take.FilePath));
+            var onsets = Onsets(TakeAudio.Find(take));
             Assert.Equal(beeps.Length, onsets.Count);
             double[] late = onsets.Select((t, i) => t - (played - takeStart + beeps[i])).ToArray();
             Assert.All(late, d => Assert.InRange(d, -0.005, 0.08)); // the Windows mixer's own delay
@@ -81,7 +81,7 @@ namespace VRMR.App.Tests
 
             string heard = Path.Combine(data.Root, "heard.wav");
             double start = Clock.Now;
-            var capture = AudioRecording.Start(Self, "this test", heard, start, 1, null);
+            var capture = AudioRecording.Start(Self, "this test", rate => new WavWriter(heard, rate, 2), start, 1, null);
             var segments = new List<double[]> { new[] { 0.0, 4.0 } };
             var clock = host.Clock;
             clock.Loop = true;
@@ -131,8 +131,9 @@ namespace VRMR.App.Tests
                 Assert.True(problem == null, problem + " Is music playing in " + program + "?");
             }
 
-            string recorded = TakeAudio.PathFor(take.FilePath);
-            using (var wav = WavFile.Open(recorded)) Assert.InRange(wav.Duration, 3.5, 4.5);
+            string recorded = TakeAudio.Find(take);
+            Assert.Equal(take.FilePath, recorded);
+            using (var sound = TakeAudio.Open(recorded)) Assert.InRange((double)sound.Frames / sound.Rate, 3.5, 4.5);
 
             // play the take's sound and record what this process plays
             var ui = new ManualDispatcher();
@@ -141,7 +142,7 @@ namespace VRMR.App.Tests
             Assert.True(host.Audio.HasAudio);
             string heard = Path.Combine(data.Root, "heard.wav");
             double start = Clock.Now;
-            var capture = AudioRecording.Start(Self, "this test", heard, start, 1, null);
+            var capture = AudioRecording.Start(Self, "this test", rate => new WavWriter(heard, rate, 2), start, 1, null);
             var clock = host.Clock;
             var segments = new List<double[]> { new[] { 0.0, take.Duration } };
             clock.Loop = false;
@@ -232,12 +233,12 @@ namespace VRMR.App.Tests
 
         static float[] Mono(string path, out int rate)
         {
-            using var wav = WavFile.Open(path);
-            Assert.NotNull(wav);
-            rate = wav.Rate;
-            float[] s = new float[2 * wav.Frames];
-            wav.Read(0, s, (int)wav.Frames);
-            float[] m = new float[wav.Frames];
+            using var sound = TakeAudio.Open(path);
+            Assert.NotNull(sound);
+            rate = sound.Rate;
+            float[] s = new float[2 * sound.Frames];
+            sound.Read(0, s, (int)sound.Frames);
+            float[] m = new float[sound.Frames];
             for (int i = 0; i < m.Length; i++) m[i] = (s[2 * i] + s[2 * i + 1]) / 2;
             return m;
         }

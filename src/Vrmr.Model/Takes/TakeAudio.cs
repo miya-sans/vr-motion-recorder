@@ -7,9 +7,9 @@ using System.Threading;
 namespace VRMR
 {
     /// <summary>
-    ///     The sound recorded with a take: a 16-bit PCM WAV file next to the take file, with the same name and a .wav
-    ///     extension. Its first sample is at take time 0, so take times read it directly (after
-    ///     <see cref="EditList.AudioOffset" />).
+    ///     The sound recorded with a take: inside the take file (<see cref="TakeSound" />), or for takes recorded before
+    ///     that, a 16-bit PCM WAV file next to the take file with the same name and a .wav extension. Its first sample is
+    ///     at take time 0, so take times read it directly (after <see cref="EditList.AudioOffset" />).
     /// </summary>
     public static class TakeAudio
     {
@@ -17,22 +17,39 @@ namespace VRMR
         static string _peaksKey;
         static float[] _peaks;
 
-        /// <summary>The sound file of a take file (it may not exist).</summary>
+        /// <summary>The .wav sound file an earlier version kept next to a take file (it may not exist).</summary>
         public static string PathFor(string takePath)
         {
             return string.IsNullOrEmpty(takePath) ? null : Path.ChangeExtension(takePath, ".wav");
         }
 
-        /// <summary>The take's sound file when it has one, else null.</summary>
+        /// <summary>
+        ///     The file holding the take's sound: the take file when the sound is inside it, else its .wav sound file when
+        ///     there is one, else null.
+        /// </summary>
         public static string Find(Recording take)
         {
-            string path = PathFor((take?.Whole ?? take)?.FilePath);
-            return path != null && File.Exists(path) ? path : null;
+            string path = (take?.Whole ?? take)?.FilePath;
+            if (TakeSound.Scan(path) is { Readable: true }) return path;
+            string wav = PathFor(path);
+            return wav != null && File.Exists(wav) ? wav : null;
+        }
+
+        /// <summary>Opens the sound in a file <see cref="Find" /> returned, or returns null when it cannot be read.</summary>
+        public static ISoundSource Open(string path)
+        {
+            return IsWav(path) ? WavFile.Open(path) : TakeSoundReader.Open(path);
+        }
+
+        static bool IsWav(string path)
+        {
+            return string.Equals(Path.GetExtension(path), ".wav", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
-        ///     The loudest sample (0..1) in each <paramref name="step" /> seconds of a sound file, or null when it cannot
-        ///     be read. The last file's peaks are kept, so a take's timeline asks again cheaply.
+        ///     The loudest sample (0..1) in each <paramref name="step" /> seconds of the sound in a file
+        ///     <see cref="Find" /> returned, or null when it cannot be read. The last file's peaks are kept, so a take's
+        ///     timeline asks again cheaply.
         /// </summary>
         public static float[] Peaks(string path, double step)
         {
@@ -44,9 +61,20 @@ namespace VRMR
                 lock (CacheLock)
                     if (key == _peaksKey)
                         return _peaks;
-                using var wav = WavFile.Open(path);
-                if (wav == null) return null;
-                float[] peaks = wav.Peaks(step);
+                float[] peaks;
+                if (IsWav(path))
+                {
+                    using var wav = WavFile.Open(path);
+                    if (wav == null) return null;
+                    peaks = wav.Peaks(step);
+                }
+                else
+                {
+                    var index = TakeSound.Scan(path);
+                    if (index == null) return null;
+                    peaks = TakeSound.Peaks(index, step);
+                }
+
                 lock (CacheLock)
                 {
                     _peaksKey = key;
@@ -61,13 +89,72 @@ namespace VRMR
                 return null;
             }
         }
+
+        /// <summary>
+        ///     Encodes the take's .wav sound file into <see cref="Recording.PendingSound" />, so the next save puts it
+        ///     inside the take. False when there is no such file or the take already holds its sound. The .wav file stays.
+        /// </summary>
+        public static bool EmbedSoundFile(Recording take)
+        {
+            string path = take.FilePath, wavPath = PathFor(path);
+            if (wavPath == null || !File.Exists(wavPath) || TakeSound.Scan(path) != null) return false;
+            using var wav = WavFile.Open(wavPath);
+            if (wav == null) return false;
+            var packets = new SoundPackets();
+            using (var encoder = new TakeSoundEncoder(wav.Rate, packets, Path.GetFileName(wavPath)))
+            {
+                float[] block = new float[2 * 4800];
+                for (long f = 0; f < wav.Frames; f += block.Length / 2)
+                {
+                    int n = (int)Math.Min(block.Length / 2, wav.Frames - f);
+                    wav.Read(f, block, n);
+                    encoder.Write(block.AsSpan(0, 2 * n));
+                }
+            }
+
+            take.PendingSound = packets;
+            return true;
+        }
+    }
+
+    /// <summary>Receives a take's sound as interleaved stereo samples in -1..1.</summary>
+    public interface ISoundSink : IDisposable
+    {
+        /// <summary>Frames per second of the samples written.</summary>
+        int Rate { get; }
+
+        /// <summary>Frames written so far (one sample per channel each).</summary>
+        long Frames { get; }
+
+        /// <summary>Writes interleaved stereo samples, a whole number of frames.</summary>
+        void Write(ReadOnlySpan<float> samples);
+
+        void WriteSilence(long frames);
+
+        /// <summary>Makes what was written so far survive a crash.</summary>
+        void Flush();
+    }
+
+    /// <summary>A take's sound that can be read at any frame, as stereo.</summary>
+    public interface ISoundSource : IDisposable
+    {
+        int Rate { get; }
+
+        /// <summary>Frames from take time 0 to the end of the sound.</summary>
+        long Frames { get; }
+
+        /// <summary>
+        ///     Reads <paramref name="frames" /> frames from <paramref name="first" /> into <paramref name="stereo" /> as
+        ///     interleaved left and right samples; frames outside the sound are silence.
+        /// </summary>
+        void Read(long first, float[] stereo, int frames);
     }
 
     /// <summary>
     ///     Writes a 16-bit PCM WAV file as it grows. The header's sizes are brought up to date by <see cref="Flush" />, and
     ///     a file cut short by a crash still reads (<see cref="WavFile" /> trusts the file's length).
     /// </summary>
-    public sealed class WavWriter : IDisposable
+    public sealed class WavWriter : ISoundSink
     {
         const int HeaderSize = 44;
         readonly byte[] _bytes = new byte[16384];
@@ -171,7 +258,7 @@ namespace VRMR
     ///     Reads a WAV file of 16-bit PCM or 32-bit float samples, mono or stereo, as stereo floats. A data size that is
     ///     missing or past the end (a file still being written, or cut short) is taken from the file's length.
     /// </summary>
-    public sealed class WavFile : IDisposable
+    public sealed class WavFile : ISoundSource
     {
         readonly byte[] _bytes = new byte[32768];
         readonly long _dataStart;

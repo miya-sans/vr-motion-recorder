@@ -10,7 +10,8 @@ namespace VRMR
     /// <summary>
     ///     .vrmr container: "VRMR" u16 version u16 flags, then chunks [u32 tag][u32 length][payload].
     ///     Chunks are appended while recording (crash safe: a truncated tail is ignored on load). Saving rewrites the
-    ///     samples as compressed column chunks (<see cref="TakeColumns" />).
+    ///     samples as compressed column chunks (<see cref="TakeColumns" />) and carries the take's sound over
+    ///     (<see cref="TakeSound" />), which loading leaves in the file.
     /// </summary>
     public static class RecordingIO
     {
@@ -57,6 +58,7 @@ namespace VRMR
         public static void Save(Recording rec, string path)
         {
             string tmp = path + ".tmp";
+            string source = File.Exists(rec.FilePath) ? rec.FilePath : File.Exists(path) ? path : null;
             lock (rec.Sync)
             {
                 using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
@@ -78,6 +80,7 @@ namespace VRMR
                     WriteJsonChunk(w, EVNT,
                         rec.Events.Select(e => (object)new Dictionary<string, object>
                             { ["t"] = e.T, ["type"] = e.Type, ["text"] = e.Text }).ToList());
+                    TakeSound.Write(w, rec, source);
                     w.Write(END);
                     w.Write(0);
                 }
@@ -86,6 +89,8 @@ namespace VRMR
             if (File.Exists(path)) File.Replace(tmp, path, null);
             else File.Move(tmp, path);
             rec.FilePath = path;
+            rec.DropSound = false;
+            rec.PendingSound = null;
         }
 
         static void Flush(BinaryWriter w, uint tag, MemoryStream ms)
@@ -235,42 +240,41 @@ namespace VRMR
         public static Recording Load(string path)
         {
             var rec = new Recording { FilePath = path };
-            byte[] all;
-            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
-                       FileShare.ReadWrite | FileShare.Delete))
-            {
-                all = new byte[fs.Length];
-                int off = 0;
-                while (off < all.Length)
-                {
-                    int n = fs.Read(all, off, all.Length - off);
-                    if (n <= 0) break;
-                    off += n;
-                }
-            }
-
-            if (all.Length < 8 || Encoding.ASCII.GetString(all, 0, 4) != "VRMR")
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            long length = fs.Length;
+            byte[] all = new byte[1 << 16]; // one chunk at a time
+            if (length < 8 || fs.ReadAtLeast(all.AsSpan(0, 8), 8, false) < 8 ||
+                Encoding.ASCII.GetString(all, 0, 4) != "VRMR")
                 throw new InvalidDataException("Not a VR Motion Recorder file");
-            int pos = 8;
             var paramById = new Dictionary<int, ParamTrack>();
             var streamById = new Dictionary<int, PoseStream>();
             Dictionary<string, object> meta = null;
-            while (pos + 8 <= all.Length)
+            while (fs.Position + 8 <= length)
             {
-                uint tag = BitConverter.ToUInt32(all, pos);
-                int len = BitConverter.ToInt32(all, pos + 4);
-                pos += 8;
-                if (len < 0 || pos + len > all.Length) break; // truncated tail (crash) -> stop
+                fs.ReadExactly(all, 0, 8);
+                uint tag = BitConverter.ToUInt32(all, 0);
+                int len = BitConverter.ToInt32(all, 4);
+                long at = fs.Position;
+                if (len < 0 || at + len > length) break; // truncated tail (crash) -> stop
                 if (tag == END) break;
-                using (var ms = new MemoryStream(all, pos, len, false))
+                if (tag == TakeSound.AUDH || tag == TakeSound.AUDP)
+                {
+                    fs.Position = at + len; // the sound stays in the file
+                    continue;
+                }
+
+                if (all.Length < len) all = new byte[Math.Max(len, 2 * all.Length)];
+                fs.ReadExactly(all, 0, len);
+                using (var ms = new MemoryStream(all, 0, len, false))
                 using (var r = new BinaryReader(ms))
                 {
                     try
                     {
-                        if (tag == META) meta = Json.ParseObject(Encoding.UTF8.GetString(all, pos, len));
+                        if (tag == META) meta = Json.ParseObject(Encoding.UTF8.GetString(all, 0, len));
                         else if (tag == PROF)
                             rec.Profile =
-                                AvatarProfile.FromJson(Json.ParseObject(Encoding.UTF8.GetString(all, pos, len)));
+                                AvatarProfile.FromJson(Json.ParseObject(Encoding.UTF8.GetString(all, 0, len)));
                         else if (tag == PDEF)
                         {
                             int n = r.ReadInt32();
@@ -364,13 +368,13 @@ namespace VRMR
                                 if (side < 2 && nb == HandStream.PackedLength) rec.Hands[side].Add(t, sum, bones);
                             }
                         }
-                        else if (tag == TakeColumns.PCOL) TakeColumns.ReadParam(all, pos, len, paramById);
-                        else if (tag == TakeColumns.SCOL) TakeColumns.ReadPoses(all, pos, len, streamById);
-                        else if (tag == TakeColumns.HCOL) TakeColumns.ReadHumr(all, pos, len, rec.Humr);
-                        else if (tag == TakeColumns.FCOL) TakeColumns.ReadHand(all, pos, len, rec.Hands);
+                        else if (tag == TakeColumns.PCOL) TakeColumns.ReadParam(all, 0, len, paramById);
+                        else if (tag == TakeColumns.SCOL) TakeColumns.ReadPoses(all, 0, len, streamById);
+                        else if (tag == TakeColumns.HCOL) TakeColumns.ReadHumr(all, 0, len, rec.Humr);
+                        else if (tag == TakeColumns.FCOL) TakeColumns.ReadHand(all, 0, len, rec.Hands);
                         else if (tag == EVNT)
                         {
-                            var list = Json.Parse(Encoding.UTF8.GetString(all, pos, len)) as List<object>;
+                            var list = Json.Parse(Encoding.UTF8.GetString(all, 0, len)) as List<object>;
                             if (list != null)
                                 foreach (object o in list)
                                     if (o is Dictionary<string, object> d)
@@ -384,11 +388,9 @@ namespace VRMR
                     catch (Exception ex) when (ex is InvalidDataException or FormatException)
                     {
                         rec.SkippedChunks++;
-                        AppLog.Warn($"{Path.GetFileName(path)}: skipped a damaged chunk at byte {pos - 8}: {ex.Message}");
+                        AppLog.Warn($"{Path.GetFileName(path)}: skipped a damaged chunk at byte {at - 8}: {ex.Message}");
                     }
                 }
-
-                pos += len;
             }
 
             if (meta != null) rec.ApplyMeta(meta);
@@ -445,8 +447,9 @@ namespace VRMR
     /// <summary>
     ///     Streams a recording to disk while it is being captured. Producers call the Append methods from any thread;
     ///     a background thread batches samples into chunks every 200 ms. The in-memory Recording is filled at the same time.
+    ///     The take's sound goes only to the file (<see cref="TakeSound" />).
     /// </summary>
-    public sealed class RecordingWriter : IDisposable
+    public sealed class RecordingWriter : IDisposable, ISoundPacketSink
     {
         readonly FileStream _fs;
         readonly object _lock = new();
@@ -457,6 +460,9 @@ namespace VRMR
         MemoryStream _pdef = new(), _psmp = new(), _sdef = new(), _ssmp = new(), _humr = new(), _hand = new();
         int _pdefN, _psmpN, _sdefN, _ssmpN, _humrN, _handN;
         BinaryWriter _pdefW, _psmpW, _sdefW, _ssmpW, _humrW, _handW;
+        SoundChunkWriter _sound = new();
+        byte[] _soundHeader;
+        long _soundNext;
         volatile bool _stop;
 
         public RecordingWriter(Recording rec, string path)
@@ -572,6 +578,17 @@ namespace VRMR
             }
         }
 
+        public void DefineSound(SoundHeader header)
+        {
+            byte[] json = Encoding.UTF8.GetBytes(Json.Serialize(header.ToJson()));
+            lock (_lock) _soundHeader = json;
+        }
+
+        public void AppendSound(ReadOnlySpan<byte> packet, byte peak)
+        {
+            lock (_lock) _sound.Add(_soundNext++, packet, peak);
+        }
+
         void Loop()
         {
             while (!_stop)
@@ -585,9 +602,16 @@ namespace VRMR
         {
             MemoryStream pdef, psmp, sdef, ssmp, humr, hand;
             int pdefN, psmpN, sdefN, ssmpN, humrN, handN;
+            SoundChunkWriter sound;
+            byte[] soundHeader;
             lock (_lock)
             {
-                if (_pdefN + _psmpN + _sdefN + _ssmpN + _humrN + _handN == 0) return;
+                if (_pdefN + _psmpN + _sdefN + _ssmpN + _humrN + _handN + _sound.Count == 0 && _soundHeader == null)
+                    return;
+                sound = _sound;
+                soundHeader = _soundHeader;
+                _sound = new SoundChunkWriter();
+                _soundHeader = null;
                 pdef = _pdef;
                 psmp = _psmp;
                 sdef = _sdef;
@@ -614,10 +638,12 @@ namespace VRMR
                 // definitions first so samples can always be resolved
                 WriteCounted(RecordingIO.PDEF, pdef, pdefN);
                 WriteCounted(RecordingIO.SDEF, sdef, sdefN);
+                if (soundHeader != null) RecordingIO.WriteChunk(_w, TakeSound.AUDH, soundHeader, soundHeader.Length);
                 WriteCounted(RecordingIO.PSMP, psmp, psmpN);
                 WriteCounted(RecordingIO.SSMP, ssmp, ssmpN);
                 WriteCounted(RecordingIO.HUMR, humr, humrN);
                 WriteCounted(RecordingIO.HAND, hand, handN);
+                sound.WriteTo(_w);
                 _w.Flush();
             }
             catch (Exception ex) { AppLog.Error("Writer: " + ex.Message); }

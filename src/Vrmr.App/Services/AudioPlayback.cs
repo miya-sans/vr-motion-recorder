@@ -34,7 +34,7 @@ namespace VRMR.App.Services
         /// <summary>The open take has sound.</summary>
         public bool HasAudio => _player != null;
 
-        /// <summary>The take's sound file, or null.</summary>
+        /// <summary>The file holding the take's sound, or null.</summary>
         public string Path => _player?.Path;
 
         public void Dispose()
@@ -56,9 +56,9 @@ namespace VRMR.App.Services
             {
                 try
                 {
-                    var wav = WavFile.Open(path);
-                    if (wav != null) _player = new Player(path, wav);
-                    else AppLog.Warn("The take's sound file is not a WAV file this app reads: " + path);
+                    var sound = TakeAudio.Open(path);
+                    if (sound != null) _player = new Player(path, sound);
+                    else AppLog.Warn("The take's sound is not in a format this app reads: " + path);
                 }
                 catch (Exception ex) { AppLog.Warn("Opening the take's sound: " + ex.Message); }
             }
@@ -83,18 +83,18 @@ namespace VRMR.App.Services
             readonly Lock _lock = new();
             readonly float[] _out = new float[2 * 9600];
             readonly SoundReader _reader;
+            readonly ISoundSource _sound;
             readonly Thread _thread;
-            readonly WavFile _wav;
             readonly AutoResetEvent _wake = new(false);
             bool _play;
             double _speed = 1, _stamp, _target;
             volatile bool _stop;
 
-            public Player(string path, WavFile wav)
+            public Player(string path, ISoundSource sound)
             {
                 Path = path;
-                _wav = wav;
-                _reader = new SoundReader(wav);
+                _sound = sound;
+                _reader = new SoundReader(sound);
                 _thread = new Thread(Run) { IsBackground = true, Name = "audio playback" };
                 _thread.SetApartmentState(ApartmentState.MTA);
                 _thread.Start();
@@ -107,7 +107,7 @@ namespace VRMR.App.Services
                 _stop = true;
                 _wake.Set();
                 _thread.Join(TimeSpan.FromSeconds(2));
-                _wav.Dispose();
+                _sound.Dispose();
             }
 
             /// <summary>Playing or not, and where the sound should be now (sound seconds) at what speed.</summary>
@@ -157,7 +157,7 @@ namespace VRMR.App.Services
                 var client = Wasapi.DeviceClient(null);
                 IAudioRenderClient render = null;
                 var ready = new AutoResetEvent(false);
-                IntPtr format = Wasapi.Format(Wasapi.FormatFloat, _wav.Rate, 2, 32);
+                IntPtr format = Wasapi.Format(Wasapi.FormatFloat, _sound.Rate, 2, 32);
                 try
                 {
                     Wasapi.Check(client.Initialize(Wasapi.ShareModeShared,
@@ -167,7 +167,7 @@ namespace VRMR.App.Services
                     Wasapi.Check(client.GetBufferSize(out uint size), "play the sound");
                     client.GetStreamLatency(out long latency);
                     render = Wasapi.RenderService(client);
-                    Stream(client, render, (int)size, latency * 1e-7 * _wav.Rate, ready);
+                    Stream(client, render, (int)size, latency * 1e-7 * _sound.Rate, ready);
                 }
                 finally
                 {
@@ -184,7 +184,7 @@ namespace VRMR.App.Services
             /// <param name="latency">Frames between leaving the buffer and being heard.</param>
             void Stream(IAudioClient client, IAudioRenderClient render, int size, double latency, WaitHandle ready)
             {
-                double rate = _wav.Rate;
+                double rate = _sound.Rate;
                 var follower = new SoundFollower(rate);
                 bool running = false;
                 while (!_stop)
@@ -261,23 +261,23 @@ namespace VRMR.App.Services
         }
     }
 
-    /// <summary>Reads a sound file at any position and step, interpolating between its frames.</summary>
+    /// <summary>Reads a sound at any position and step, interpolating between its frames.</summary>
     sealed class SoundReader
     {
         const int CacheFrames = 16384;
 
         readonly float[] _cache = new float[2 * CacheFrames];
-        readonly WavFile _wav;
+        readonly ISoundSource _sound;
         long _cacheStart = long.MinValue;
 
-        public SoundReader(WavFile wav)
+        public SoundReader(ISoundSource sound)
         {
-            _wav = wav;
+            _sound = sound;
         }
 
         /// <summary>
         ///     Writes <paramref name="frames" /> stereo frames from sound frame <paramref name="pos" /> on, advancing by
-        ///     <paramref name="step" /> each; outside the file is silence. Returns the position after them.
+        ///     <paramref name="step" /> each; outside the sound is silence. Returns the position after them.
         /// </summary>
         public double Fill(double pos, double step, float[] stereo, int frames)
         {
@@ -285,7 +285,7 @@ namespace VRMR.App.Services
             if (first < _cacheStart || last >= _cacheStart + CacheFrames)
             {
                 _cacheStart = first;
-                _wav.Read(first, _cache, CacheFrames);
+                _sound.Read(first, _cache, CacheFrames);
             }
 
             for (int i = 0; i < frames; i++)

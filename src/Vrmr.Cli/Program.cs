@@ -42,7 +42,9 @@ namespace VRMR.Cli
             Console.WriteLine("vrmr <command> [arguments]");
             Console.WriteLine("  info <take.vrmr>                         what a take contains");
             Console.WriteLine(
-                "  compact <take.vrmr | folder>...          rewrite takes in the compressed format, face parameters thinned");
+                "  compact <take.vrmr | folder>...          rewrite takes in the compressed format, face parameters thinned,");
+            Console.WriteLine(
+                "                                           a .wav sound file put inside its take");
             Console.WriteLine("  dump <takesDir> <outDir> [filter] [--no-exports]");
             Console.WriteLine(
                 "                                           solve every take and write hashes and raw curves (regression checks)");
@@ -68,7 +70,21 @@ namespace VRMR.Cli
             Console.WriteLine($"params    {r.Params.Count} avatar parameters");
             Console.WriteLine($"humr      {r.Humr.Count} VRChat IK frames");
             Console.WriteLine($"events    {r.Events.Count}");
+            Console.WriteLine($"sound     {SoundInfo(r)}");
             return 0;
+        }
+
+        static string SoundInfo(Recording take)
+        {
+            var index = TakeSound.Scan(take.FilePath);
+            if (index == null)
+                return File.Exists(TakeAudio.PathFor(take.FilePath)) ? "in a .wav file next to the take" : "none";
+            var h = index.Header;
+            if (!index.Readable)
+                return $"inside the take, in a format this build does not read ({h?.Codec ?? "damaged"})";
+            string from = h.SourceRate != h.Rate ? $", recorded at {h.SourceRate} Hz" : "";
+            return $"inside the take, {(double)index.Frames / h.Rate:0.00} s, Opus {h.Bitrate / 1000} kbps{from}" +
+                   (string.IsNullOrEmpty(h.Source) ? "" : $", from {h.Source}");
         }
 
         static int Compact(string[] a)
@@ -94,11 +110,13 @@ namespace VRMR.Cli
                 }
 
                 FaceKeys.Reduce(rec);
+                bool embedded = TakeAudio.EmbedSoundFile(rec);
                 RecordingIO.Save(rec, f);
                 long now = new FileInfo(f).Length;
                 before += size;
                 after += now;
-                Console.WriteLine($"{Path.GetFileName(f)}  {size / 1e6:0.00} MB -> {now / 1e6:0.00} MB");
+                string note = embedded ? $", sound put inside ({Path.GetFileName(TakeAudio.PathFor(f))} can go)" : "";
+                Console.WriteLine($"{Path.GetFileName(f)}  {size / 1e6:0.00} MB -> {now / 1e6:0.00} MB{note}");
             }
 
             Console.WriteLine($"total  {before / 1e6:0.00} MB -> {after / 1e6:0.00} MB");

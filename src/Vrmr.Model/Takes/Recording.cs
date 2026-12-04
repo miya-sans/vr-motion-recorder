@@ -828,6 +828,10 @@ namespace VRMR
         public float AvatarEyeHeight; // from /avatar/eyeheight (meters)
         public string AvatarId = "", AvatarName = "", WorldName = "", LocalUser = "";
         public DateTime CreatedUtc = DateTime.UtcNow;
+
+        /// <summary>The next save leaves the take's sound out (nothing played while it recorded); not saved.</summary>
+        public bool DropSound;
+
         public double Duration;
         public EditList Edits = new();
         public Dictionary<string, object> Extra = new();
@@ -839,6 +843,13 @@ namespace VRMR
         public HumrStream Humr = new();
         public string Name = "Recording";
         public string Notes = "";
+
+        /// <summary>
+        ///     Sound the next save puts in the take in place of the file's own (<see cref="TakeAudio.EmbedSoundFile" />);
+        ///     not saved.
+        /// </summary>
+        public SoundPackets PendingSound;
+
         public AvatarProfile Profile;
 
         /// <summary>Chunks <see cref="RecordingIO.Load" /> skipped because they were damaged; not saved.</summary>

@@ -1,16 +1,15 @@
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace VRMR
 {
     /// <summary>
-    ///     Writes captured sound into a take's WAV file so that each packet lands at its take time: silence fills the
-    ///     stretches where nothing was played, and drift between the sound card's clock and <see cref="Clock" /> is
-    ///     corrected once it exceeds <see cref="Tolerance" />.
+    ///     Writes captured sound into a take (<see cref="TakeSoundEncoder" />) or a WAV file so that each packet lands at
+    ///     its take time: silence fills the stretches where nothing was played, and drift between the sound card's clock
+    ///     and <see cref="Clock" /> is corrected once it exceeds <see cref="Tolerance" />.
     /// </summary>
     public sealed class TakeAudioWriter : IDisposable
     {
@@ -20,18 +19,19 @@ namespace VRMR
         /// <summary>The level below which a sample counts as silence.</summary>
         const float Quiet = 1e-4f;
 
+        readonly ISoundSink _sink;
         readonly double _start;
         readonly long _tolerance;
-        readonly WavWriter _wav;
         float[] _scaled = new float[4096];
         bool _started;
 
+        /// <param name="sink">Where the sound goes, at the capture's rate.</param>
         /// <param name="start">The <see cref="Clock" /> time of take time 0.</param>
-        public TakeAudioWriter(string path, int rate, double start)
+        public TakeAudioWriter(ISoundSink sink, double start)
         {
-            _wav = new WavWriter(path, rate, 2);
+            _sink = sink;
             _start = start;
-            _tolerance = (long)(Tolerance * rate);
+            _tolerance = (long)(Tolerance * sink.Rate);
         }
 
         /// <summary>The volume applied to the sound (1 = as captured).</summary>
@@ -40,12 +40,12 @@ namespace VRMR
         /// <summary>True once a sample louder than silence was written.</summary>
         public bool Audible { get; private set; }
 
-        public int Rate => _wav.Rate;
-        public long Frames => _wav.Frames;
+        public int Rate => _sink.Rate;
+        public long Frames => _sink.Frames;
 
         public void Dispose()
         {
-            _wav.Dispose();
+            _sink.Dispose();
         }
 
         /// <summary>
@@ -57,10 +57,10 @@ namespace VRMR
             int skip = 0;
             if (!double.IsNaN(clockTime))
             {
-                long drift = (long)Math.Round((clockTime - _start) * Rate) - _wav.Frames;
+                long drift = (long)Math.Round((clockTime - _start) * Rate) - _sink.Frames;
                 if (!_started || Math.Abs(drift) > _tolerance)
                 {
-                    if (drift > 0) _wav.WriteSilence(drift);
+                    if (drift > 0) _sink.WriteSilence(drift);
                     else skip = (int)Math.Min(frames, -drift);
                 }
             }
@@ -70,7 +70,7 @@ namespace VRMR
             if (n <= 0) return;
             if (silent || Gain <= 0)
             {
-                _wav.WriteSilence(n);
+                _sink.WriteSilence(n);
                 return;
             }
 
@@ -85,13 +85,13 @@ namespace VRMR
             }
 
             if (audible) Audible = true;
-            _wav.Write(_scaled.AsSpan(0, 2 * n));
+            _sink.Write(_scaled.AsSpan(0, 2 * n));
         }
 
-        /// <summary>Brings the file's header up to date and writes it to the disk.</summary>
+        /// <summary>Makes what was written so far survive a crash.</summary>
         public void Flush()
         {
-            _wav.Flush();
+            _sink.Flush();
         }
     }
 
@@ -152,27 +152,28 @@ namespace VRMR
     }
 
     /// <summary>
-    ///     Records an output device's or a program's sound into a take's WAV file while the take records (Windows), or
-    ///     only measures its <see cref="Levels" /> (<see cref="Monitor" />). The capture runs on its own thread; packets
-    ///     are placed on the take's clock by their QPC time stamps.
+    ///     Records an output device's or a program's sound into a take while the take records (Windows), or only measures
+    ///     its <see cref="Levels" /> (<see cref="Monitor" />). The capture runs on its own thread; packets are placed on
+    ///     the take's clock by their QPC time stamps.
     /// </summary>
     public sealed class AudioRecording
     {
         const long BufferDuration = 2_000_000; // 200 ms in 100 ns units
         const int ProgramRate = 48000;
 
-        readonly string _path, _source, _sourceName;
+        readonly Func<int, ISoundSink> _open;
+        readonly string _source, _sourceName;
         readonly double _start;
         readonly Thread _thread;
         volatile float _gain;
         volatile bool _stop;
         TakeAudioWriter _writer;
 
-        AudioRecording(string source, string sourceName, string path, double start, float gain)
+        AudioRecording(string source, string sourceName, Func<int, ISoundSink> open, double start, float gain)
         {
             _source = source ?? "";
             _sourceName = sourceName;
-            _path = path;
+            _open = open;
             _start = start;
             _gain = gain;
             _thread = new Thread(Run) { IsBackground = true, Name = "audio capture", Priority = ThreadPriority.AboveNormal };
@@ -203,49 +204,45 @@ namespace VRMR
         public event Action<string> Failed;
 
         /// <summary>
-        ///     Starts recording <paramref name="source" /> (<see cref="Settings.AudioSource" />) into
-        ///     <paramref name="path" />, with take time 0 at <paramref name="start" /> on <see cref="Clock" />.
+        ///     Starts recording <paramref name="source" /> (<see cref="Settings.AudioSource" />) into the sink
+        ///     <paramref name="open" /> returns for the capture's rate, with take time 0 at <paramref name="start" /> on
+        ///     <see cref="Clock" />.
         /// </summary>
-        public static AudioRecording Start(string source, string sourceName, string path, double start, float gain,
-            Action<string> failed)
+        public static AudioRecording Start(string source, string sourceName, Func<int, ISoundSink> open, double start,
+            float gain, Action<string> failed)
         {
-            var r = new AudioRecording(source, sourceName, path, start, gain);
+            var r = new AudioRecording(source, sourceName, open, start, gain);
             r.Failed += failed;
             r._thread.Start();
             return r;
         }
 
-        /// <summary>Captures <paramref name="source" /> only for its <see cref="Levels" />, writing no file.</summary>
+        /// <summary>Captures <paramref name="source" /> only for its <see cref="Levels" />, keeping no sound.</summary>
         public static AudioRecording Monitor(string source, string sourceName, float gain, Action<string> failed)
         {
             return Start(source, sourceName, null, Clock.Now, gain, failed);
         }
 
-        /// <summary>
-        ///     Stops and closes the file. Returns true when it holds sound; a file with only silence is deleted.
-        /// </summary>
+        /// <summary>Stops and closes the sink. Returns true when it holds sound, false when only silence played.</summary>
         public bool Stop()
         {
             _stop = true;
             _thread.Join(TimeSpan.FromSeconds(6));
             var w = _writer;
-            if (w == null || _path == null) return false;
+            if (w == null) return false;
             lock (w)
             {
                 try { w.Dispose(); }
-                catch (Exception ex) { AppLog.Warn("Closing the sound file: " + ex.Message); }
+                catch (Exception ex) { AppLog.Warn("Closing the sound: " + ex.Message); }
             }
 
             if (w.Audible)
             {
-                AppLog.Info($"Sound recorded: {(double)w.Frames / w.Rate:F1} s at {w.Rate} Hz -> {_path}");
+                AppLog.Info($"Sound recorded: {(double)w.Frames / w.Rate:F1} s at {w.Rate} Hz");
                 return true;
             }
 
-            try { File.Delete(_path); }
-            catch (Exception ex) { AppLog.Warn("Removing the silent sound file: " + ex.Message); }
-
-            AppLog.Info("No sound was played during the take: no sound file kept");
+            AppLog.Info("No sound was played during the take: no sound kept");
             return false;
         }
 
@@ -259,7 +256,7 @@ namespace VRMR
                 client = Open(out var format);
                 Wasapi.Check(client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle()), "watch the sound");
                 capture = Wasapi.CaptureService(client);
-                var w = _path == null ? null : new TakeAudioWriter(_path, format.Rate, _start) { Gain = _gain };
+                var w = _open == null ? null : new TakeAudioWriter(_open(format.Rate), _start) { Gain = _gain };
                 _writer = w;
                 Wasapi.Check(client.Start(), "start recording the sound");
                 if (w != null)

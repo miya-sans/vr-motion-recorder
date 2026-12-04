@@ -87,6 +87,7 @@ Shipped with the app:
 |---|---|---|
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia), Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter (and the Avalonia platform packages they bring in) | MIT | © The AvaloniaUI Project |
 | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | MIT | © .NET Foundation and Contributors |
+| [Concentus](https://github.com/lostromb/concentus) (Opus codec for take sound) | BSD 3-Clause (the Opus licence) | © Skype Limited, Xiph.Org Foundation, CSIRO, Microsoft Corporation, Jean-Marc Valin, Gregory Maxwell, Mark Borgerding, Timothy B. Terriberry, Logan Stromberg |
 | [LiteDB](https://github.com/litedb-org/LiteDB) | MIT | © Mauricio David |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) | MIT | © .NET Foundation and Contributors |
 | [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw) and its native SQLite assets | Apache-2.0; SQLite is public domain | © Eric Sink; SQLite authors |

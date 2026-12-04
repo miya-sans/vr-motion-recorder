@@ -6,8 +6,8 @@ What the app reads and writes, where each file lives, and what is inside. The co
 
 | File                            | Where                                  | What                                                  | Personal data inside                                                                                                       |
 | ------------------------------- | -------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `*.vrmr`                        | Project's `Recordings` subfolder by default | A take: raw inputs and a small edit list.             | Your motion and face, avatar id and name, world name and id, VRChat display name, device serial numbers, User Real Height. |
-| `*.wav`                         | Next to its take                       | The sound recorded with a take (optional).            | Whatever played: music, and voices when a whole output device is recorded.                                                 |
+| `*.vrmr`                        | Project's `Recordings` subfolder by default | A take: raw inputs, a small edit list and its sound.  | Your motion and face, avatar id and name, world name and id, VRChat display name, device serial numbers, User Real Height. The sound recorded with it: music, and voices when a whole output device is recorded. |
+| `*.wav`                         | Next to its take                       | The sound of a take recorded by an earlier version (optional). | Whatever played: music, and voices when a whole output device is recorded.                                                 |
 | `*.vrmscene`                    | `Documents\VR Motion Recorder\Scenes`  | A scene: an arrangement of takes.                     | Paths to takes, avatar names.                                                                                              |
 | `Avatars\<Name>\`               | `Documents\VR Motion Recorder\Avatars` | An avatar library entry.                              | Files of an avatar you own.                                                                                                |
 | `settings.json`                 | `%APPDATA%\VRMotionRecorder`           | App settings.                                         | Folder paths, avatar ids.                                                                                                  |
@@ -32,7 +32,7 @@ New desktop projects default to `Documents\VR Motion Recorder`, with `Recordings
 
 Defined in `src/Vrmr.Model/Takes/RecordingIO.cs` and `Recording.cs`.
 
-A take stores **raw inputs only**. Edits are a small list inside its metadata, and the body is solved again from the raw data whenever something changes. A new take's file is named after the time it started. When the take is renamed, its file and sound file take the name at the next save (`src/Vrmr.Model/Takes/TakeFiles.cs`): characters a Windows file name cannot hold become `_`, and a name already taken gets " (2)" and so on.
+A take stores **raw inputs only**. Edits are a small list inside its metadata, and the body is solved again from the raw data whenever something changes. A new take's file is named after the time it started. When the take is renamed, its file (and an earlier version's sound file) take the name at the next save (`src/Vrmr.Model/Takes/TakeFiles.cs`): characters a Windows file name cannot hold become `_`, and a name already taken gets " (2)" and so on.
 
 ```
 "VRMR"  u16 version (2)  u16 flags (0)
@@ -52,6 +52,8 @@ A recording in progress is written chunk by chunk every 200 ms, with samples in 
 | `HUMR` | VRChat's own IK frames (worlds with a HUMR recorder): `i32 count`, then per frame `f64 time`, `f64 VRChat's time`, hips position `3 × f32`, 55 bone rotations `4 × f32` each (Unity's humanoid bone order).                                                                      |
 | `HAND` | Finger tracking: `i32 count`, then per sample `f64 time`, `u8 side`, 5 curls and 4 splays as `f32`, `u16 count` and that many `i16` values: SteamVR's 31-bone hand skeleton, quantised.                                                                                          |
 | `PCOL`, `SCOL`, `HCOL`, `FCOL` | Compressed parameter, pose, HUMR and finger samples: `u16 id` (parameter, stream, 0, or side), `i32 count`, `f64` last sample time, `i32` raw length, then a Brotli body of columns (see below). Up to 65536 samples per chunk (8192 HUMR frames, 16384 finger samples). |
+| `AUDH` | The take's sound, when it has one: JSON with `codec` ("opus"), `rate` (48000), `channels` (2), `frame` (960 samples), `preSkip`, `start`, `bitrate`, `sourceRate` and `source`. See [Sound](#sound). |
+| `AUDP` | Sound packets: `i64` index of the first packet, `i32 count`, `count × u16` packet lengths, `count × u8` peaks, then the packets. |
 | `EVNT` | JSON list of events, each `{ "t": seconds, "type": …, "text": … }`.                                                                                                                                                                                                              |
 | `END ` | Length 0. Marks a cleanly closed file.                                                                                                                                                                                                                                           |
 
@@ -119,13 +121,18 @@ The take's parts, in time order: one object per part with `id`, `name`, `notes` 
 
 `vrmr info <take.vrmr>` prints what a take contains.
 
-### Sound: `.wav`
+### Sound
 
-Defined in `src/Vrmr.Model/Takes/TakeAudio.cs` and written by `src/Vrmr.Capture/Audio/AudioRecording.cs`. The sound recorded with a take sits next to it with the same name: 16-bit PCM, stereo, at the rate of the output device (48 kHz when one program is recorded), about 11 MB a minute at 48 kHz.
+Defined in `src/Vrmr.Model/Takes/TakeSound.cs` and recorded by `src/Vrmr.Capture/Audio/AudioRecording.cs`. The sound recorded with a take is inside the take file: Opus at 96 kbps, stereo, 48 kHz, in packets of 20 ms, about 0.8 MB a minute. Sound from a device at another rate is resampled to 48 kHz.
 
-- The first sample is at take time 0. Each captured packet is placed by its time stamp on the take's clock: silence fills stretches where nothing played, and frames are added or dropped when the sound card's clock drifts more than 30 ms from it.
-- The header's sizes are brought up to date every half second. A file cut short by a crash reads to its last complete update, and a file whose data size is 0 reads to its end.
-- A take where nothing played gets no file. Deleting a take from the library moves its sound to the Recycle Bin with it.
+- `AUDH` comes first, then `AUDP` chunks of consecutive packets. While recording, each 200 ms flush adds one `AUDP` chunk, so a crash keeps the sound up to the last flush. Saving regroups the packets into chunks of 500 (10 s) without decoding them.
+- Output sample s of the decoder is at take time `start + (s − preSkip) / 48000`. `start` is 0 for a recorded take, and `preSkip` is the encoder's lookahead (312). Each captured packet is placed by its time stamp on the take's clock: silence fills stretches where nothing played, and frames are added or dropped when the sound card's clock drifts more than 30 ms from it. `audioOffset` in the edits moves playback.
+- Peak k is the loudest input sample of packet k (0–255) and covers take times from `start + k × 0.02 s`. The timeline draws the waveform from the peaks without decoding.
+- A jump in playback decodes from 240 ms before the target.
+- Loading a take leaves the sound in the file. Saving copies it from the file being replaced as it is, so sound a build cannot decode survives. A take where nothing played keeps no sound.
+- Older readers skip both tags, but a build from before this change drops the sound when it saves an edited take.
+
+Takes recorded by earlier versions have their sound in a `.wav` next to them with the same name: 16-bit PCM, stereo, at the device's rate. The app still plays it. `vrmr compact` puts it inside the take and leaves the `.wav` to delete. Deleting a take from the library moves its `.wav` to the Recycle Bin with it.
 
 ## Scene: `.vrmscene`
 

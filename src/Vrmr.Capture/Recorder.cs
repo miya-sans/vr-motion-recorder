@@ -683,7 +683,7 @@ namespace VRMR
 
             _writer = new RecordingWriter(rec, path);
             rec.FilePath = path;
-            StartAudio(path);
+            StartAudio(_writer);
             foreach (var p in rec.Params) _writer.AppendParam(p, 0, p.V[0]);
             Current = rec;
             // VRChat's IK settings (spine mode, avatar measurement) while recording: a change applies from that moment
@@ -695,8 +695,8 @@ namespace VRMR
             return rec;
         }
 
-        /// <summary>Starts recording the chosen sound next to the take, when that is on (<see cref="TakeAudio" />).</summary>
-        void StartAudio(string takePath)
+        /// <summary>Starts recording the chosen sound into the take, when that is on (<see cref="TakeSound" />).</summary>
+        void StartAudio(RecordingWriter writer)
         {
             _audio = null;
             if (!_settings.RecordAudio) return;
@@ -709,21 +709,24 @@ namespace VRMR
             string name = string.IsNullOrEmpty(_settings.AudioSourceName)
                 ? "the default output device"
                 : _settings.AudioSourceName;
-            _audio = AudioRecording.Start(_settings.AudioSource, name, TakeAudio.PathFor(takePath), _recStart,
-                _settings.AudioGain, problem => AudioFailed?.Invoke(problem));
+            _audio = AudioRecording.Start(_settings.AudioSource, name, rate => new TakeSoundEncoder(rate, writer, name),
+                _recStart, _settings.AudioGain, problem => AudioFailed?.Invoke(problem));
         }
 
-        void StopAudio()
+        /// <summary>Stops recording the sound; false when the take keeps none.</summary>
+        bool StopAudio()
         {
             var audio = _audio;
             _audio = null;
-            if (audio == null) return;
+            if (audio == null) return false;
             try
             {
-                if (!audio.Stop() && !audio.HasFailed)
-                    AudioFailed?.Invoke($"nothing played on {audio.SourceName} during the take.");
+                if (audio.Stop()) return true;
+                if (!audio.HasFailed) AudioFailed?.Invoke($"nothing played on {audio.SourceName} during the take.");
             }
             catch (Exception ex) { AppLog.Warn("Stop sound recording: " + ex.Message); }
+
+            return false;
         }
 
         /// <summary>The SteamVR play area and base stations right now (raw standing space, like the devices' poses), or null.</summary>
@@ -760,9 +763,10 @@ namespace VRMR
             _vrcPoll?.Dispose();
             _vrcPoll = null;
             Current = null;
-            StopAudio();
+            bool sound = StopAudio();
             lock (rec.Sync)
             {
+                rec.DropSound = !sound;
                 rec.Duration = Clock.Now - _recStart;
                 if (!rec.Extra.ContainsKey(SteamVRRoom.Key))
                 {
