@@ -30,6 +30,9 @@ namespace VRMR.App.Services
         public bool HasFace { get; init; }
         public bool HasFingers { get; init; }
 
+        /// <summary>Sound was recorded with the take (inside it, or in a .wav file next to it).</summary>
+        public bool HasSound { get; init; }
+
         /// <summary>The file could not be read as a take.</summary>
         public bool Unreadable { get; init; }
 
@@ -167,6 +170,7 @@ namespace VRMR.App.Services
                     Avatar = m.AvatarName ?? "", World = m.World ?? "",
                     Duration = m.Duration, Modified = f.LastWriteTime, Length = f.Length,
                     HasVrcIk = m.HasHumr, HasDevices = m.HasDevices, HasFace = m.HasFace, HasFingers = m.HasFingers,
+                    HasSound = m.HasSound || File.Exists(TakeAudio.PathFor(f.FullName)),
                     Parts = m.Parts
                 };
             }

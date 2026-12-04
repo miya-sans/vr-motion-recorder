@@ -192,6 +192,7 @@ namespace VRMR.App.ViewModels
             _session.TakeChanged += OnTakeChanged;
             _session.ClipChanged += RebuildData;
             _session.ClipChanged += UpdateContacts;
+            _session.SoundChanged += RebuildData;
             _session.EditsChanged += what =>
             {
                 if (what == "trackerGaps" || what == "*" || what == "calibration" || what == "vrcChanges")

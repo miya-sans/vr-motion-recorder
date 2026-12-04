@@ -71,6 +71,7 @@ namespace VRMR.App.ViewModels
         public bool HasFace => !IsPart && Info.HasFace;
         public bool HasFingers => !IsPart && Info.HasFingers;
         public bool HasVrcIk => !IsPart && Info.HasVrcIk;
+        public bool HasSound => !IsPart && Info.HasSound;
 
         /// <summary>No SteamVR devices: there is nothing for the IK solve.</summary>
         public bool NoDevices => !IsPart && !Info.HasDevices && !Info.Unreadable;
@@ -88,6 +89,7 @@ namespace VRMR.App.ViewModels
                 if (Info.HasVrcIk) data.Add("VRChat's own IK");
                 if (Info.HasFace) data.Add("face tracking");
                 if (Info.HasFingers) data.Add("finger tracking");
+                if (Info.HasSound) data.Add("sound");
                 return $"{Info.Name}\n{Date} · {Length}" + (Info.Avatar.Length > 0 ? "\nAvatar: " + Info.Avatar : "") +
                        (Info.World.Length > 0 ? "\nWorld: " + Info.World : "")
                        + (data.Count > 0 ? "\nContains: " + string.Join(", ", data) : "");
@@ -155,6 +157,9 @@ namespace VRMR.App.ViewModels
 
         /// <summary>Asks the view to confirm removing a part of a take.</summary>
         public Func<string, Task<bool>> ConfirmRemovePart { get; set; }
+
+        /// <summary>Asks the view to confirm removing a take's sound.</summary>
+        public Func<string, Task<bool>> ConfirmRemoveSound { get; set; }
 
         /// <summary>Asks the view for a take file to open.</summary>
         public Func<Task<string>> PickFile { get; set; }
@@ -414,6 +419,37 @@ namespace VRMR.App.ViewModels
                     Text = $"Could not delete {item.Info.Name}: {ex.Message}. It may be open in another program.",
                     Kind = StatusKind.Error, Duration = TimeSpan.FromSeconds(8)
                 });
+            }
+        }
+
+        /// <summary>Removes a take's sound, so the take can be shared without it.</summary>
+        [RelayCommand]
+        async Task RemoveSound(TakeItemViewModel item)
+        {
+            item ??= Selected;
+            if (item == null || !item.HasSound) return;
+            if (ConfirmRemoveSound != null && !await ConfirmRemoveSound(item.Info.Name)) return;
+            try
+            {
+                var take = _session.Take;
+                if (take?.FilePath != null &&
+                    string.Equals(take.FilePath, item.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!await _session.RemoveSoundAsync()) return;
+                }
+                else
+                {
+                    await Task.Run(() => TakeAudio.RemoveSound(item.Path));
+                    FileActions.Recycle(TakeAudio.PathFor(item.Path));
+                }
+
+                _library.Refresh();
+                _host.Status.Info($"Removed the sound from {item.Info.Name}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Remove sound: " + ex);
+                _host.Status.Notify($"Could not remove the sound: {ex.Message}", StatusKind.Error);
             }
         }
 

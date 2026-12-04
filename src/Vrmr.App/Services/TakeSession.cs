@@ -136,6 +136,9 @@ namespace VRMR.App.Services
         /// <summary>The take's file moved to follow its new name: the old path, then the new one.</summary>
         public event Action<string, string> FileMoved;
 
+        /// <summary>The take's sound was removed (<see cref="RemoveSoundAsync" />).</summary>
+        public event Action SoundChanged;
+
         /// <summary>The solve state or its progress changed.</summary>
         public event Action SolveChanged;
 
@@ -487,6 +490,25 @@ namespace VRMR.App.Services
                 Moved(path, rec.FilePath);
             }
             catch (Exception ex) { AppLog.Error("Save take on exit: " + ex); }
+        }
+
+        /// <summary>
+        ///     Saves the open take without its sound (and with its unsaved edits), and moves the .wav sound file of an
+        ///     earlier version to the Recycle Bin.
+        /// </summary>
+        public async Task<bool> RemoveSoundAsync()
+        {
+            var rec = Take;
+            if (rec?.FilePath == null) return false;
+            var whole = rec.Whole ?? rec;
+            whole.DropSound = true;
+            bool saved = await SaveAsync();
+            whole.DropSound = false;
+            if (!saved) return false;
+            try { FileActions.Recycle(TakeAudio.PathFor(rec.FilePath)); }
+            finally { SoundChanged?.Invoke(); }
+
+            return true;
         }
 
         /// <summary>Moves a saved take's file to its name; a file that cannot move (open elsewhere) stays.</summary>

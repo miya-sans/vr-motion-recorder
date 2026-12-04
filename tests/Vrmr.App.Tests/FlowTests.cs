@@ -142,6 +142,52 @@ namespace VRMR.App.Tests
             });
         }
 
+        [Fact]
+        public async Task RemovingTheSoundOfTheOpenTakeClearsItsWaveformAndPlayback()
+        {
+            await HeadlessUi.RunAsync(async () =>
+            {
+                string path = null;
+                using var s = await OpenTake(beforeOpen: s =>
+                {
+                    path = s.Shell.Library.Items[0].Path;
+                    var take = RecordingIO.Load(path);
+                    var packets = new SoundPackets();
+                    using (var encoder = new TakeSoundEncoder(TakeSound.Rate, packets, "test"))
+                    {
+                        float[] tone = new float[2 * 2 * TakeSound.Rate];
+                        for (int i = 0; i < tone.Length; i++)
+                            tone[i] = 0.5f * MathF.Sin(2 * MathF.PI * 440 * (i / 2) / TakeSound.Rate);
+                        encoder.Write(tone);
+                    }
+
+                    take.PendingSound = packets;
+                    RecordingIO.Save(take, path);
+                });
+                var library = s.Shell.Library;
+                var timeline = s.Window.TimelineView.Model;
+                Assert.True(s.Shell.Takes.HasAudio);
+                Assert.True(await HeadlessUi.WaitForAsync(() => library.Items[0].HasSound && timeline.Data?.AudioPeaks != null));
+                Assert.NotNull(HeadlessUi.Capture(s.Window, "05-take-sound-in-library"));
+
+                string asked = null;
+                library.ConfirmRemoveSound = name =>
+                {
+                    asked = name;
+                    return Task.FromResult(true);
+                };
+                await library.RemoveSoundCommand.ExecuteAsync(library.Items[0]);
+
+                Assert.Equal("Flow take", asked);
+                Assert.False(s.Shell.Takes.HasAudio);
+                Assert.Null(TakeSound.Scan(path));
+                Assert.True(await HeadlessUi.WaitForAsync(() => timeline.Data != null && timeline.Data.AudioPeaks == null),
+                    "the waveform stayed");
+                Assert.True(await HeadlessUi.WaitForAsync(() => !library.Items[0].HasSound), "the library still lists sound");
+                Assert.Equal(path, s.Host.Session.Take.FilePath);
+            });
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

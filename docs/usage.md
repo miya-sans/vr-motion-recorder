@@ -48,6 +48,8 @@ The slider sets the recording volume. While the menu is open, the meter above it
 
 In a take with sound, the **Audio** lane on the timeline shows its waveform, and the sound plays with the take. The speaker button in the transport mutes it. Other playback speeds play the sound faster or slower. Headsets play sound a little late, wireless ones by up to about 0.3 s. Use **Sound timing** in the Take inspector to delay the sound until the dance matches the beat.
 
+In the library a speaker icon marks a take with sound. **Remove sound…** in the take's context menu saves it without its sound, for example before sharing it. The sound cannot be brought back.
+
 ### Optional VRChat inputs
 
 - Enable OSC in **Action Menu → Options → OSC → Enabled** to capture face tracking, avatar parameters and camera poses. The app can start before or after VRChat. If VRChat was running first and another program uses port 9001, toggle OSC off and on so VRChat discovers the app through OSCQuery.
@@ -116,7 +118,7 @@ A take is never split into one part. Without parts, the take is its own part and
 - **Z** zooms the timeline to the selection (else the selected part, else the kept range) and **Shift+Z** shows the whole take; the two buttons at the right of the timeline's header do the same.
 - With **Loop** on, playback stays in the part being worked on and starts it again at its end.
 
-A badge over the Take tab and the timeline says what is open: **TAKE**, or **PART 3 OF 9** with a link to the whole take. In the library an accent bar marks the open take or the selected part, and the part under the playhead has an accent name; on the Parts lane the selected part is solid and the one under the playhead outlined. Double-click a take's or part's name in the library (or use Rename in its menu) to rename it. A renamed take's file, and its sound file, take its name when the take is saved; a rename in the library saves at once. Every part change is an undo step.
+A badge over the Take tab and the timeline says what is open: **TAKE**, or **PART 3 OF 9** with a link to the whole take. In the library an accent bar marks the open take or the selected part, and the part under the playhead has an accent name; on the Parts lane the selected part is solid and the one under the playhead outlined. Double-click a take's or part's name in the library (or use Rename in its menu) to rename it. A renamed take's file, and its sound file, take its name when the take is saved; a rename in the library saves at once. Every part change is an undo step. The library follows the recordings folder by itself; the refresh button above it reads the folder again.
 
 Thumbstick movement and VRChat's jumps are off for new takes. A stretch of more than 4 s in which VRChat reports the avatar off the ground is not taken for a jump: it ends where VRChat's vertical speed comes to rest.
 

@@ -70,6 +70,7 @@ namespace VRMR.App.Views
             }
             shell.Library.ConfirmDelete = ConfirmDeleteAsync;
             shell.Library.ConfirmRemovePart = ConfirmRemovePartAsync;
+            shell.Library.ConfirmRemoveSound = ConfirmRemoveSoundAsync;
             shell.Library.PickFile = PickTakeAsync;
             LibrarySplitter.DragCompleted += (o, e) =>
             {
@@ -215,6 +216,13 @@ namespace VRMR.App.Views
         {
             var dialog = new ConfirmDialog($"Remove the part \"{name}\"?",
                 "The take keeps its recording and its other parts. Splitting it again makes the part anew.", "Remove");
+            return await dialog.ShowDialog<bool>(this);
+        }
+
+        async Task<bool> ConfirmRemoveSoundAsync(string name)
+        {
+            var dialog = new ConfirmDialog($"Remove the sound from \"{name}\"?",
+                "The take keeps its motion and edits. The sound cannot be brought back.", "Remove");
             return await dialog.ShowDialog<bool>(this);
         }
 

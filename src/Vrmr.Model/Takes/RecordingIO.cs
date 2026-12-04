@@ -180,6 +180,7 @@ namespace VRMR
                     else if (tag == HUMR || tag == TakeColumns.HCOL) s.HasHumr = true;
                     else if (tag == HAND || tag == TakeColumns.FCOL) s.HasFingers = true;
                     else if (tag == SSMP || tag == TakeColumns.SCOL) { s.HasDevices = true; }
+                    else if (tag == TakeSound.AUDP) s.HasSound = true;
                     else if (tag == PDEF && !s.HasFace)
                     {
                         byte[] b = r.ReadBytes(len);
@@ -422,7 +423,7 @@ namespace VRMR
         public sealed class Summary
         {
             public double Duration;
-            public bool HasHumr, HasDevices, HasFace, HasFingers;
+            public bool HasHumr, HasDevices, HasFace, HasFingers, HasSound;
             public string Name = "", AvatarName = "", World = "", Created = "";
             public readonly List<PartSummary> Parts = new();
         }

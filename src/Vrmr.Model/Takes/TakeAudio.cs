@@ -115,6 +115,17 @@ namespace VRMR
             take.PendingSound = packets;
             return true;
         }
+
+        /// <summary>
+        ///     Saves a take file without the sound inside it, so it can be shared without it. Its .wav sound file, if any,
+        ///     is left to the caller.
+        /// </summary>
+        public static void RemoveSound(string takePath)
+        {
+            var take = RecordingIO.Load(takePath);
+            take.DropSound = true;
+            RecordingIO.Save(take, takePath);
+        }
     }
 
     /// <summary>Receives a take's sound as interleaved stereo samples in -1..1.</summary>

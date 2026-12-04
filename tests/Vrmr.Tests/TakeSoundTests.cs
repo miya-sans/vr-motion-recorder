@@ -141,6 +141,21 @@ namespace VRMR.Tests
         }
 
         [Fact]
+        public void RemovingTheSoundKeepsTheMotion()
+        {
+            using var tmp = new TempDir();
+            string path = Record(tmp, TakeSound.Rate, Bursts(TakeSound.Rate, 2.5, BurstTimes));
+            Assert.True(RecordingIO.ReadSummary(path).HasSound);
+
+            TakeAudio.RemoveSound(path);
+
+            Assert.False(RecordingIO.ReadSummary(path).HasSound);
+            Assert.Null(TakeSound.Scan(path));
+            Assert.Null(TakeAudio.Find(RecordingIO.Load(path)));
+            Assert.Equal(100, RecordingIO.Load(path).Params.Single(p => p.Name == "Volume").Count);
+        }
+
+        [Fact]
         public void TakeCutShortKeepsItsSoundUpToItsLastWholeChunk()
         {
             using var tmp = new TempDir();
