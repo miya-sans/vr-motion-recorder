@@ -166,14 +166,21 @@
                                             Command="{Binding Audio.RefreshCommand}"
                                             ToolTip.Tip="Look for output devices and programs again" />
                             </Grid>
-                            <Grid ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Recording volume">
-                              <c:Icon Data="{DynamicResource Icon.Speaker}" VerticalAlignment="Center"
-                                      Foreground="{DynamicResource TextSecondaryBrush}" />
-                              <Slider Grid.Column="1" Minimum="0" Maximum="200" SmallChange="5" LargeChange="25"
-                                      Value="{Binding Audio.Volume}" Margin="8,0" VerticalAlignment="Center"
+                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                              <c:LevelMeter Grid.Column="1" Model="{Binding Audio.Meter}" Margin="18,0"
+                                            IsVisible="{Binding !Audio.HasMeterProblem}"
+                                            ToolTip.Tip="Live level after the volume: green to -20 dB, yellow to -9 dB, red above" />
+                              <TextBlock Grid.Column="1" Text="{Binding Audio.MeterProblem}" Classes="secondary"
+                                         TextWrapping="Wrap" Margin="8,0" IsVisible="{Binding Audio.HasMeterProblem}" />
+                              <c:Icon Grid.Row="1" Data="{DynamicResource Icon.Speaker}" VerticalAlignment="Center"
+                                      Foreground="{DynamicResource TextSecondaryBrush}" ToolTip.Tip="Recording volume" />
+                              <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="200" SmallChange="5"
+                                      LargeChange="25" Value="{Binding Audio.Volume}" Margin="8,0"
+                                      VerticalAlignment="Center" ToolTip.Tip="Recording volume"
                                       AutomationProperties.Name="Recording volume" />
-                              <TextBlock Grid.Column="2" Text="{Binding Audio.VolumeText}" Classes="secondary tabular"
-                                         MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                              <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Audio.VolumeText}"
+                                         Classes="secondary tabular" MinWidth="40" TextAlignment="Right"
+                                         VerticalAlignment="Center" />
                             </Grid>
                           </StackPanel>
                         </Flyout>

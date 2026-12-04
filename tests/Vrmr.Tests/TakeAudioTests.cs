@@ -196,6 +196,21 @@ namespace VRMR.Tests
         }
 
         [Fact]
+        public void LevelsAreMeasuredAfterTheVolumeAndStartAgainWhenRead()
+        {
+            var levels = new SoundLevels();
+            Assert.Equal(0, levels.Take().Frames);
+            levels.Add(Tone(100, 0.5f), 100, 0.5f, false);
+            levels.Add(Tone(100, 0.5f), 100, 1, true);
+            var level = levels.Take();
+            Assert.Equal(200, level.Frames);
+            Assert.Equal(0.25f, level.PeakLeft, 4);
+            Assert.Equal(0.25f, level.PeakRight, 4);
+            Assert.Equal(Math.Sqrt(0.25 * 0.25 / 2), level.RmsLeft, 4); // half of it silent
+            Assert.Equal(0, levels.Take().Frames);
+        }
+
+        [Fact]
         public void PeaksHoldTheLoudestSampleOfEachStep()
         {
             using var tmp = new TempDir();

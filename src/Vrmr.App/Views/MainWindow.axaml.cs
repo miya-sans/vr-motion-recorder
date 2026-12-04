@@ -57,9 +57,17 @@ namespace VRMR.App.Views
                 if (e.PropertyName is nameof(ShellViewModel.LibraryOpen) or nameof(ShellViewModel.InspectorOpen)
                     or nameof(ShellViewModel.TimelineOpen)) ApplyPanelSizes();
             };
-            // the programs with a window change all the time: list them whenever the sound menu opens
+            // the programs with a window change all the time: list them whenever the sound menu opens; its meter runs
+            // only while it is open
             if (AudioSourceButton.Flyout is { } audioMenu)
-                audioMenu.Opened += (_, _) => shell.Audio.RefreshCommand.Execute(null);
+            {
+                audioMenu.Opened += (_, _) =>
+                {
+                    shell.Audio.RefreshCommand.Execute(null);
+                    shell.Audio.StartMeter();
+                };
+                audioMenu.Closed += (_, _) => shell.Audio.StopMeter();
+            }
             shell.Library.ConfirmDelete = ConfirmDeleteAsync;
             shell.Library.ConfirmRemovePart = ConfirmRemovePartAsync;
             shell.Library.PickFile = PickTakeAsync;

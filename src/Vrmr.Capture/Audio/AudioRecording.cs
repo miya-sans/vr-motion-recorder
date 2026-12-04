@@ -95,19 +95,76 @@ namespace VRMR
         }
     }
 
+    /// <summary>A level reading: the loudest sample and the root mean square per channel (linear), over some frames.</summary>
+    public readonly record struct SoundLevel(float PeakLeft, float PeakRight, float RmsLeft, float RmsRight, long Frames);
+
     /// <summary>
-    ///     Records an output device's or a program's sound into a take's WAV file while the take records (Windows). The
-    ///     capture runs on its own thread; packets are placed on the take's clock by their QPC time stamps.
+    ///     The levels of the sound captured since they were last read, after the volume: what a level meter shows. The
+    ///     capture thread adds packets, the UI takes the readings.
+    /// </summary>
+    public sealed class SoundLevels
+    {
+        readonly Lock _lock = new();
+        long _frames;
+        float _peakLeft, _peakRight;
+        double _sumLeft, _sumRight;
+
+        /// <summary>Adds a packet of interleaved stereo samples at a volume; a silent packet counts as silence.</summary>
+        public void Add(float[] stereo, int frames, float gain, bool silent)
+        {
+            float pl = 0, pr = 0;
+            double sl = 0, sr = 0;
+            if (!silent)
+                for (int i = 0; i < frames; i++)
+                {
+                    float l = stereo[2 * i] * gain, r = stereo[2 * i + 1] * gain;
+                    pl = Math.Max(pl, Math.Abs(l));
+                    pr = Math.Max(pr, Math.Abs(r));
+                    sl += l * l;
+                    sr += r * r;
+                }
+
+            lock (_lock)
+            {
+                _peakLeft = Math.Max(_peakLeft, pl);
+                _peakRight = Math.Max(_peakRight, pr);
+                _sumLeft += sl;
+                _sumRight += sr;
+                _frames += frames;
+            }
+        }
+
+        /// <summary>The levels since the last reading, which starts a new one. No frames: nothing was captured.</summary>
+        public SoundLevel Take()
+        {
+            lock (_lock)
+            {
+                var level = _frames == 0
+                    ? default
+                    : new SoundLevel(_peakLeft, _peakRight, (float)Math.Sqrt(_sumLeft / _frames),
+                        (float)Math.Sqrt(_sumRight / _frames), _frames);
+                _peakLeft = _peakRight = 0;
+                _sumLeft = _sumRight = 0;
+                _frames = 0;
+                return level;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Records an output device's or a program's sound into a take's WAV file while the take records (Windows), or
+    ///     only measures its <see cref="Levels" /> (<see cref="Monitor" />). The capture runs on its own thread; packets
+    ///     are placed on the take's clock by their QPC time stamps.
     /// </summary>
     public sealed class AudioRecording
     {
         const long BufferDuration = 2_000_000; // 200 ms in 100 ns units
         const int ProgramRate = 48000;
 
-        readonly float _gain;
         readonly string _path, _source, _sourceName;
         readonly double _start;
         readonly Thread _thread;
+        volatile float _gain;
         volatile bool _stop;
         TakeAudioWriter _writer;
 
@@ -128,6 +185,20 @@ namespace VRMR
         /// <summary>What is recorded, as the user picked it.</summary>
         public string SourceName => _sourceName;
 
+        /// <summary>The volume applied to the sound; it can change while the capture runs.</summary>
+        public float Gain
+        {
+            get => _gain;
+            set
+            {
+                _gain = value;
+                _writer?.Gain = value;
+            }
+        }
+
+        /// <summary>The levels of the captured sound, after <see cref="Gain" />.</summary>
+        public SoundLevels Levels { get; } = new();
+
         /// <summary>The capture failed or stopped early: what went wrong, in a sentence.</summary>
         public event Action<string> Failed;
 
@@ -144,6 +215,12 @@ namespace VRMR
             return r;
         }
 
+        /// <summary>Captures <paramref name="source" /> only for its <see cref="Levels" />, writing no file.</summary>
+        public static AudioRecording Monitor(string source, string sourceName, float gain, Action<string> failed)
+        {
+            return Start(source, sourceName, null, Clock.Now, gain, failed);
+        }
+
         /// <summary>
         ///     Stops and closes the file. Returns true when it holds sound; a file with only silence is deleted.
         /// </summary>
@@ -152,7 +229,7 @@ namespace VRMR
             _stop = true;
             _thread.Join(TimeSpan.FromSeconds(6));
             var w = _writer;
-            if (w == null) return false;
+            if (w == null || _path == null) return false;
             lock (w)
             {
                 try { w.Dispose(); }
@@ -182,10 +259,11 @@ namespace VRMR
                 client = Open(out var format);
                 Wasapi.Check(client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle()), "watch the sound");
                 capture = Wasapi.CaptureService(client);
-                var w = new TakeAudioWriter(_path, format.Rate, _start) { Gain = _gain };
+                var w = _path == null ? null : new TakeAudioWriter(_path, format.Rate, _start) { Gain = _gain };
                 _writer = w;
                 Wasapi.Check(client.Start(), "start recording the sound");
-                AppLog.Info($"Recording sound from {_sourceName} ({format.Rate} Hz, {format.Channels} channels)");
+                if (w != null)
+                    AppLog.Info($"Recording sound from {_sourceName} ({format.Rate} Hz, {format.Channels} channels)");
                 Loop(capture, format, ready, w);
             }
             catch (Exception ex)
@@ -272,12 +350,15 @@ namespace VRMR
                         ToStereo(raw, n, format, stereo);
                     }
 
+                    Levels.Add(stereo, n, _gain, silent);
                     double t = qpc != 0 ? qpc * 1e-7 - qpcToClock : double.NaN;
-                    lock (w) w.Write(stereo, n, t, silent);
+                    if (w != null)
+                        lock (w)
+                            w.Write(stereo, n, t, silent);
                     capture.ReleaseBuffer(frames);
                 }
 
-                if (Clock.Now < nextFlush) continue;
+                if (w == null || Clock.Now < nextFlush) continue;
                 nextFlush = Clock.Now + 0.5;
                 lock (w) w.Flush();
             }

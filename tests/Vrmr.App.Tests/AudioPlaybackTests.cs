@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using VRMR.App.Controls;
 using VRMR.App.Services;
 using Xunit;
 
@@ -79,6 +80,28 @@ namespace VRMR.App.Tests
         public void HeardSoundStaysWithThePlayheadThroughDriftAndASeek(double speed, double drift)
         {
             Assert.InRange(WorstGap(speed, drift), 0, 0.006);
+        }
+
+        [Fact]
+        public void MeterIntegratesTheMagnitudeAndLetsThePeakFallAfterItsHold()
+        {
+            var meter = new LevelMeterModel();
+            var sine = new SoundLevel(1, 0.5f, (float)Math.Sqrt(0.5), 0, 1000); // full scale left, quiet right
+            for (int i = 0; i < 60; i++) meter.Update(sine, 1 / 30.0);
+            Assert.Equal(-3.01, meter.Magnitude[0], 1);
+            Assert.Equal(0, meter.Peak[0], 3);
+            Assert.Equal(-6.02, meter.Peak[1], 1);
+            Assert.Equal(LevelMeterModel.Floor, meter.Magnitude[1]);
+
+            // silence: the peak falls 20 dB in 0.85 s, the held peak stays for 2 s, then follows
+            for (int i = 0; i < 26; i++) meter.Update(default, 1 / 30.0);
+            Assert.InRange(meter.Peak[0], -21, -19);
+            Assert.Equal(0, meter.Held[0], 3);
+            Assert.InRange(meter.Magnitude[0], -17, -14); // 300 ms integration: e^(-0.87 / 0.3) of the power
+            for (int i = 0; i < 40; i++) meter.Update(default, 1 / 30.0);
+            Assert.Equal(meter.Peak[0], meter.Held[0], 6);
+            meter.Reset();
+            Assert.Equal(LevelMeterModel.Floor, meter.Held[0]);
         }
 
         [Fact]

@@ -113,7 +113,7 @@ namespace VRMR.App.ViewModels
             SettingsPage = new SettingsViewModel(host);
             FirstRun = new FirstRunViewModel(host);
             CalibrationDefaults = new CalibrationSettingsViewModel(host.Calibration, () => null, true);
-            Audio = new RecordAudioViewModel(host.SettingsStore, host.CaptureOn);
+            Audio = new RecordAudioViewModel(host.SettingsStore, host.Ui, host.CaptureOn);
             SettingsPage.CloseRequested += () => SettingsOpen = false;
             SettingsPage.SetupGuideRequested += () =>
             {
