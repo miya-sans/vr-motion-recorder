@@ -11,7 +11,7 @@ if /i "%~1"=="test" (
   dotnet build VRMotionRecorder.slnx -c Release -nologo -v minimal || exit /b 1
   dotnet test --solution VRMotionRecorder.slnx -c Release --no-build || exit /b 1
 )
-dotnet publish src\Vrmr.App\Vrmr.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o artifacts\app -nologo -v minimal || exit /b 1
+dotnet publish src\Vrmr.App\Vrmr.App.csproj -c Release -r win-x64 --self-contained false -o artifacts\app -nologo -v minimal || exit /b 1
 if not exist dist mkdir dist
 copy /y artifacts\app\VRMotionRecorder.exe dist\VRMotionRecorder.exe >nul || (
   echo VRMotionRecorder.exe is in use: close the app and run build.cmd again.

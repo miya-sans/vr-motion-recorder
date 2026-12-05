@@ -7,6 +7,17 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationIcon>../../assets/icon/vrmr.ico</ApplicationIcon>
+    <!--
+      build.cmd's publish settings live here, not on its command line, and both restore the same way,
+      so switching between it and a plain build does not recompile the projects
+    -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <DebugType>none</DebugType>
+    <AllowedReferenceRelatedFileExtensions>.xml;.pri</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="../../assets/icon/vrmr.ico" Link="Assets/vrmr.ico"/>
